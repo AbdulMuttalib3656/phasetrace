@@ -1,10 +1,42 @@
 {
-  "task_id":"CONFIG-001","task_family":"configuration_debugging","difficulty":"medium",
-  "description":"Repair a configuration loader so missing optional keys use documented defaults without mutating the input mapping, then run its tests.",
-  "allowed_tools":["list_files","read_file","write_file","run_tests"],
-  "success_criteria":["all pytest tests pass"],"evaluation_method":"pytest","timeout_seconds":120,
-  "expected_artifacts":["config_loader.py"],"version":"1.0.0","task_version":"1.0.0","benchmark_version":"1.0.0",
-  "environment_image":"phasetrace-task:1.0","visible_artifacts":["config_loader.py","test_config_loader.py"],
-  "evaluator_spec":{"type":"immutable_hidden_pytest","assets_dir":"benchmark/evaluator/CONFIG-001","tests":["test_hidden_config_loader.py"]},
-  "hidden_evaluator_assets":"benchmark/evaluator/CONFIG-001","resource_limits":{"timeout_seconds":120,"cpu":1.0,"memory_mb":512,"pids":128}
+  "task_id": "CONFIG-001",
+  "task_family": "configuration_debugging",
+  "difficulty": "medium",
+  "description": "Repair a configuration loader so missing optional keys use documented defaults without mutating the input mapping, then run its tests.",
+  "allowed_tools": [
+    "list_files",
+    "read_file",
+    "write_file",
+    "run_tests"
+  ],
+  "success_criteria": [
+    "all pytest tests pass"
+  ],
+  "evaluation_method": "pytest",
+  "timeout_seconds": 120,
+  "expected_artifacts": [
+    "config_loader.py"
+  ],
+  "version": "1.0.0",
+  "task_version": "1.1.0",
+  "benchmark_version": "1.0.0",
+  "environment_image": "phasetrace-task:1.0",
+  "visible_artifacts": [
+    "config_loader.py",
+    "test_config_loader.py"
+  ],
+  "evaluator_spec": {
+    "type": "immutable_hidden_pytest",
+    "assets_dir": "benchmark/evaluator/CONFIG-001",
+    "tests": [
+      "test_hidden_config_loader.py"
+    ]
+  },
+  "hidden_evaluator_assets": "benchmark/evaluator/CONFIG-001",
+  "resource_limits": {
+    "timeout_seconds": 120,
+    "cpu": 1.0,
+    "memory_mb": 512,
+    "pids": 128
+  }
 }

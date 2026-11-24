@@ -2,7 +2,7 @@
   "task_id": "DATA-001",
   "task_family": "tool_use_data",
   "difficulty": "medium",
-  "description": "Inspect a CSV-like dataset fixture, identify a transformation defect, and repair the processing script.",
+  "description": "Repair a data-cleaning step so whitespace-padded, blank and thousands-separated numeric strings are converted to integers (blank entries are dropped), then run its tests.",
   "allowed_tools": [
     "list_files",
     "read_file",
@@ -10,7 +10,7 @@
     "run_tests"
   ],
   "success_criteria": [
-    "all tests pass"
+    "all pytest tests pass"
   ],
   "evaluation_method": "pytest",
   "timeout_seconds": 60,
@@ -35,6 +35,6 @@
     "memory_mb": 512,
     "pids": 128
   },
-  "task_version": "1.0.0",
+  "task_version": "1.1.0",
   "benchmark_version": "1.0.0"
 }

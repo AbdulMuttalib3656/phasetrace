@@ -18,14 +18,21 @@ from .abnormal import DIRECT_ABNORMAL_TYPES
 from .config import settings
 from .execution import LocalWorkspaceExecutor, WorkspaceExecutor
 from .lifecycle import LifecycleEngine
-from .providers import GroqProvider, LLMProvider, MockProvider, ReferenceProvider
+from .providers import (
+    GroqProvider,
+    LLMProvider,
+    MockProvider,
+    ProviderError,
+    ReferenceProvider,
+    tool_definitions,
+)
 from .schemas import Phase, TaskSpec, TrajectoryEvent
 
 SYSTEM_PROMPT_VERSION = "2.0.0"
 SYSTEM = """You are a careful software-engineering agent working inside an isolated task workspace.
 
-Each turn, reply with exactly one JSON object:
-{"action": "<short label>", "tool": "<tool name>", "arguments": {...}, "rationale": "<one sentence>"}
+Each turn, take exactly one action by calling one tool. Providers without native tool calling
+reply with one JSON object: {"action": "...", "tool": "...", "arguments": {...}, "rationale": "..."}
 
 Tools:
 - list_files      arguments: {}
@@ -115,7 +122,11 @@ class AgentRunner:
     # ------------------------------------------------------------------ decisions
     def decide(self, context: str) -> dict:
         """Get and validate one structured decision from the provider."""
-        action = parse_decision(self.provider.complete(SYSTEM, context))
+        if hasattr(self.provider, "decide") and self.task is not None:
+            tools = tool_definitions(self.task.allowed_tools)
+            action = self.provider.decide(SYSTEM, context, tools)
+        else:
+            action = parse_decision(self.provider.complete(SYSTEM, context))
         if not action.get("tool"):
             raise ValueError("model decision missing tool")
         if not isinstance(action.get("arguments", {}), dict):
@@ -248,8 +259,8 @@ class AgentRunner:
                         self.emit("agent_finish", agent_action="finish", observation=summary)
                         break
                     event = self._act(action)
-                except StopMission:
-                    raise
+                except (StopMission, ProviderError):
+                    raise  # control flow / infrastructure failure, not agent behaviour
                 except Exception as ex:
                     event = self.emit(
                         "tool_error",
@@ -274,6 +285,9 @@ class AgentRunner:
                     break  # task verified by the visible tests
         except StopMission:
             status = "stopped"
+            raise
+        except Exception:
+            status = "failed"
             raise
         finally:
             self.store.finish_run(self.mission_id, status)

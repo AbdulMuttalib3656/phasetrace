@@ -75,7 +75,7 @@ class Settings:
 
     # Agent provider
     groq_api_key: str | None = field(default_factory=lambda: os.getenv("GROQ_API_KEY") or None)
-    groq_model: str = field(default_factory=lambda: _env("GROQ_MODEL", "llama-3.3-70b-versatile"))
+    groq_model: str = field(default_factory=lambda: _env("GROQ_MODEL", "openai/gpt-oss-120b"))
     provider: str = field(default_factory=lambda: _env("PHASETRACE_PROVIDER", "mock"))
     executor: str = field(default_factory=lambda: _env("PHASETRACE_EXECUTOR", "local"))
     max_tokens: int = field(default_factory=lambda: _env_int("PHASETRACE_MAX_TOKENS", 2048))

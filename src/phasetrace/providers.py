@@ -36,7 +36,54 @@ class LLMProvider(ABC):
         """Return the raw text of the next decision."""
 
 
+TOOL_SCHEMAS = {
+    "list_files": ("List the files in the task workspace.", {}),
+    "read_file": (
+        "Read a workspace file.",
+        {"path": {"type": "string", "description": "Relative path inside the workspace."}},
+    ),
+    "write_file": (
+        "Replace a workspace file with the complete new content.",
+        {
+            "path": {"type": "string", "description": "Relative path inside the workspace."},
+            "content": {"type": "string", "description": "Complete new file content."},
+        },
+    ),
+    "run_tests": ("Run the visible pytest suite in the workspace.", {}),
+    "run_command": (
+        "Run a single command (no shell operators) in the workspace.",
+        {"command": {"type": "string"}},
+    ),
+    "finish": (
+        "Declare the task complete. Only call after the tests pass.",
+        {"summary": {"type": "string", "description": "What was changed and verified."}},
+    ),
+}
+
+
+def tool_definitions(allowed: list[str]) -> list[dict]:
+    """OpenAI-compatible function definitions for the task's allowed tools plus ``finish``."""
+    names = [n for n in TOOL_SCHEMAS if n in allowed or n == "finish"]
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": TOOL_SCHEMAS[name][0],
+                "parameters": {
+                    "type": "object",
+                    "properties": TOOL_SCHEMAS[name][1],
+                    "required": list(TOOL_SCHEMAS[name][1]),
+                },
+            },
+        }
+        for name in names
+    ]
+
+
 class GroqProvider(LLMProvider):
+    """Groq chat completions using native function calling (one tool call per turn)."""
+
     def __init__(self, api_key: str | None = None, model: str | None = None, retries: int = 4):
         self.api_key = api_key or settings.groq_api_key
         self.model = model or settings.groq_model
@@ -46,18 +93,8 @@ class GroqProvider(LLMProvider):
         if not self.model:
             raise RuntimeError("GROQ_MODEL is required")
 
-    def complete(self, system: str, user: str) -> str:
+    def _post(self, payload: dict) -> dict:
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
-        payload = {
-            "model": self.model,
-            "temperature": settings.temperature,
-            "max_tokens": settings.max_tokens,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-        }
         last_error = "unknown error"
         for attempt in range(self.retries):
             try:
@@ -71,16 +108,66 @@ class GroqProvider(LLMProvider):
                 last_error = f"HTTP {response.status_code}"
                 time.sleep(_retry_delay(response, attempt))
                 continue
+            code = _error_code(response)
+            if response.status_code == 400 and code in {"tool_use_failed", "json_validate_failed"}:
+                # The model produced a malformed call; sampling again usually succeeds.
+                last_error = f"model produced an invalid call ({code})"
+                continue
             if response.status_code >= 400:
                 raise ProviderError(
                     f"Groq request rejected: HTTP {response.status_code} {_error_message(response)}"
                 )
-            content = response.json().get("choices", [{}])[0].get("message", {}).get("content")
-            if not isinstance(content, str) or not content.strip():
-                last_error = "empty completion"
-                continue
-            return content
+            return response.json().get("choices", [{}])[0].get("message", {})
         raise ProviderError(f"Groq provider failed after {self.retries} attempts: {last_error}")
+
+    def decide(self, system: str, user: str, tools: list[dict]) -> dict:
+        """Return a decision ``{action, tool, arguments, rationale}`` via function calling."""
+        message = self._post(
+            {
+                "model": self.model,
+                "temperature": settings.temperature,
+                "max_tokens": settings.max_tokens,
+                "tools": tools,
+                "tool_choice": "required",
+                "parallel_tool_calls": False,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+            }
+        )
+        calls = message.get("tool_calls") or []
+        if not calls:
+            raise ValueError("model did not call a tool")
+        function = calls[0].get("function", {})
+        try:
+            arguments = json.loads(function.get("arguments") or "{}")
+        except json.JSONDecodeError as exc:
+            raise ValueError("model returned malformed tool arguments") from exc
+        rationale = (message.get("content") or message.get("reasoning") or "").strip()
+        return {
+            "action": function.get("name"),
+            "tool": function.get("name"),
+            "arguments": arguments if isinstance(arguments, dict) else {},
+            "rationale": rationale[:500],
+        }
+
+    def complete(self, system: str, user: str) -> str:
+        message = self._post(
+            {
+                "model": self.model,
+                "temperature": settings.temperature,
+                "max_tokens": settings.max_tokens,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+            }
+        )
+        content = message.get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise ProviderError("Groq returned an empty completion")
+        return content
 
 
 def _retry_delay(response: httpx.Response, attempt: int) -> float:
@@ -89,6 +176,13 @@ def _retry_delay(response: httpx.Response, attempt: int) -> float:
         return min(float(header), 30.0) if header else min(2**attempt, 20)
     except ValueError:
         return min(2**attempt, 20)
+
+
+def _error_code(response: httpx.Response) -> str:
+    try:
+        return str(response.json().get("error", {}).get("code", ""))
+    except ValueError:
+        return ""
 
 
 def _error_message(response: httpx.Response) -> str:

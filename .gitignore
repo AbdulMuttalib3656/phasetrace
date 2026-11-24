@@ -52,3 +52,4 @@ Thumbs.db
 .vscode/
 .idea/
 node_modules/
+data/manifests/dataset_manifest.json

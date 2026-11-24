@@ -1,73 +1,160 @@
-import os
+"""HTTP API and static UI for PHASETRACE."""
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from __future__ import annotations
+
+import json
+import logging
+import secrets
+import threading
+import time
+from collections import defaultdict, deque
+from dataclasses import asdict
+
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .config import ROOT, SOFTWARE_VERSION, settings
-from .features import extract_features, phase_baseline
-from .models import runtime_predict
-from .product import POLICIES, ProductManager
-from .schemas import Episode, TrajectoryEvent
+from . import adapter as adapter_service
+from .config import ROOT, SOFTWARE_VERSION, api_key, settings
+from .dataset import check_sufficiency, dataset_counts
+from .missions import (
+    CapacityError,
+    MissionConflict,
+    MissionError,
+    MissionService,
+    NotFound,
+    live_status,
+)
 from .storage import Store
 
-app = FastAPI(title="PHASETRACE AI Agent Reliability Platform", version=SOFTWARE_VERSION)
+logging.basicConfig(
+    level=settings.log_level.upper(),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+
 store = Store(settings.db_path)
-product = ProductManager(store)
-frontend = ROOT / "frontend"
-if frontend.exists():
-    app.mount("/static", StaticFiles(directory=frontend), name="static")
+missions = MissionService(store)
+FRONTEND = ROOT / "frontend"
+
+app = FastAPI(
+    title="PHASETRACE AI Agent Reliability Platform",
+    version=SOFTWARE_VERSION,
+    description="Observe agent trajectories, assess recovery vs escalation, intervene, and verify.",
+)
+if FRONTEND.exists():
+    app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 
 
-def check_adapter_auth(request: Request):
-    expected_key = os.environ.get("PHASETRACE_API_KEY")
-    if not expected_key:
+# --------------------------------------------------------------------------- middleware
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "connect-src 'self'; frame-ancestors 'none'",
+    )
+    return response
+
+
+@app.exception_handler(NotFound)
+async def not_found(_: Request, exc: NotFound):
+    return JSONResponse({"detail": str(exc.args[0]) if exc.args else "not found"}, status_code=404)
+
+
+@app.exception_handler(MissionError)
+async def bad_request(_: Request, exc: MissionError):
+    return JSONResponse({"detail": str(exc)}, status_code=400)
+
+
+@app.exception_handler(MissionConflict)
+async def conflict(_: Request, exc: MissionConflict):
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@app.exception_handler(CapacityError)
+async def capacity(_: Request, exc: CapacityError):
+    return JSONResponse({"detail": str(exc)}, status_code=429)
+
+
+# --------------------------------------------------------------------------- security
+def require_api_key(request: Request) -> None:
+    """When PHASETRACE_API_KEY is set, every data endpoint requires it."""
+    expected = api_key()
+    if not expected:
         return
-    auth_header = request.headers.get("Authorization", "")
-    api_key_header = request.headers.get("X-API-Key", "")
-    token = ""
-    if auth_header.startswith("Bearer "):
-        token = auth_header[7:].strip()
-    elif api_key_header:
-        token = api_key_header.strip()
-    if token != expected_key:
-        raise HTTPException(
-            status_code=401, detail="Unauthorized: invalid or missing PHASETRACE adapter API key"
-        )
+    header = request.headers.get("Authorization", "")
+    token = header[7:].strip() if header.startswith("Bearer ") else ""
+    token = token or request.headers.get("X-API-Key", "").strip()
+    if not token or not secrets.compare_digest(token, expected):
+        raise HTTPException(401, "Unauthorized: invalid or missing PHASETRACE API key")
 
 
+class RateLimiter:
+    """Sliding-window limit on expensive operations, per client address."""
+
+    def __init__(self, per_minute: int):
+        self.per_minute = per_minute
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def __call__(self, request: Request) -> None:
+        if self.per_minute <= 0:
+            return
+        client = request.client.host if request.client else "unknown"
+        now = time.monotonic()
+        with self._lock:
+            hits = self._hits[client]
+            while hits and now - hits[0] > 60:
+                hits.popleft()
+            if len(hits) >= self.per_minute:
+                raise HTTPException(429, "Too many requests; slow down and retry shortly.")
+            hits.append(now)
+
+
+mission_rate_limit = RateLimiter(settings.mission_rate_limit_per_minute)
+api = APIRouter(prefix="/api/v1", dependencies=[Depends(require_api_key)])
+legacy = APIRouter(dependencies=[Depends(require_api_key)], include_in_schema=False)
+
+
+# --------------------------------------------------------------------------- models
 class MissionCreate(BaseModel):
-    task_id: str | None = None
-    mission_text: str | None = None
+    task_id: str | None = Field(default=None, max_length=64)
+    mission_text: str | None = Field(default=None, max_length=2000)
     mode: str = "demo"
     policy: str = "CHANGE_STRATEGY"
     confidence_threshold: float = Field(0.65, ge=0, le=1)
 
 
 class InterventionRequest(BaseModel):
-    action: str
+    action: str = Field(max_length=32)
     approved: bool = False
     user_input: str | None = Field(default=None, max_length=4000)
 
 
-class AdapterCompletion(BaseModel):
-    execution_status: str
-    evidence: dict = Field(min_length=1)
-
-
 class AdapterSession(BaseModel):
-    task_id: str = "EXTERNAL"
-    metadata: dict = {}
+    task_id: str = Field(default="EXTERNAL", min_length=1, max_length=64)
+    metadata: dict = Field(default_factory=dict)
 
 
 class AdapterEvent(BaseModel):
-    session_id: str
-    event: dict
+    session_id: str = Field(max_length=64)
+    event: adapter_service.AdapterEventPayload
 
 
+class AdapterCompletion(BaseModel):
+    execution_status: str = Field(max_length=32)
+    evidence: dict = Field(min_length=1)
+
+
+# --------------------------------------------------------------------------- public
 @app.get("/health")
 def health():
+    live_available, live_reason = live_status()
     return {
         "status": "ok",
         "software_version": SOFTWARE_VERSION,
@@ -77,458 +164,280 @@ def health():
         "target_definition_version": settings.target_definition_version,
         "feature_version": settings.feature_version,
         "evaluator": "ready",
+        "auth_required": bool(api_key()),
+        "live": {"available": live_available, "reason": live_reason, "model": settings.groq_model},
     }
 
 
-@app.get("/api/v1/tasks")
-def product_tasks():
-    return [t.model_dump(mode="json") for t in product.tasks()]
-
-
-@app.get("/api/v1/tasks/{task_id}")
-def product_task(task_id: str):
-    t = product.task(task_id)
-    if not t:
-        raise HTTPException(404, "task not found")
-    return t.model_dump(mode="json")
-
-
-@app.post("/api/v1/missions")
-def create_mission(req: MissionCreate):
-    try:
-        return product.create(
-            req.task_id,
-            mission_text=req.mission_text,
-            mode=req.mode,
-            policy=req.policy,
-            confidence_threshold=req.confidence_threshold,
-        )
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-
-
-@app.get("/api/v1/missions")
-def missions():
-    return store.query("SELECT * FROM missions ORDER BY created_at DESC")
-
-
-@app.get("/api/v1/missions/{mission_id}")
-def mission(mission_id):
-    try:
-        return product.detail(mission_id)
-    except KeyError:
-        raise HTTPException(404, "mission not found")
-
-
-@app.post("/api/v1/missions/{mission_id}/start")
-def start(mission_id):
-    try:
-        return product.start(mission_id)
-    except KeyError:
-        raise HTTPException(404, "mission not found")
-
-
-@app.post("/api/v1/missions/{mission_id}/continue")
-def cont(mission_id):
-    try:
-        return product.intervene(mission_id, "CONTINUE", approved=True)
-    except KeyError:
-        raise HTTPException(404, "mission not found")
-
-
-@app.post("/api/v1/missions/{mission_id}/pause")
-def pause(mission_id):
-    try:
-        return product.intervene(mission_id, "ASK_USER", approved=False)
-    except KeyError:
-        raise HTTPException(404, "mission not found")
-
-
-@app.post("/api/v1/missions/{mission_id}/intervene")
-def intervene(mission_id, req: InterventionRequest):
-    try:
-        return product.intervene(mission_id, req.action, req.approved, user_input=req.user_input)
-    except KeyError:
-        raise HTTPException(404, "mission not found")
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-
-
-@app.post("/api/v1/missions/{mission_id}/stop")
-def stop(mission_id):
-    try:
-        return product.intervene(mission_id, "STOP", approved=True)
-    except KeyError:
-        raise HTTPException(404, "mission not found")
-
-
-@app.get("/api/v1/missions/{mission_id}/events")
-def mission_events(mission_id):
-    return store.query(
-        "SELECT * FROM trajectory_events WHERE mission_id=? ORDER BY step_index,id", (mission_id,)
-    )
-
-
-@app.get("/api/v1/missions/{mission_id}/trajectory")
-def trajectory(mission_id):
-    return product.detail(mission_id)["events"]
-
-
-@app.get("/api/v1/missions/{mission_id}/analysis")
-def analysis(mission_id):
-    return {
-        "episodes": product.detail(mission_id)["episodes"],
-        "predictions": product.detail(mission_id)["predictions"],
-        "interventions": product.detail(mission_id)["interventions"],
-    }
-
-
-@app.get("/api/v1/missions/{mission_id}/evaluation")
-def evaluation(mission_id):
-    return product.detail(mission_id)["evaluations"]
-
-
-@app.post("/api/v1/adapter/sessions")
-def adapter_session(req: AdapterSession, request: Request):
-    check_adapter_auth(request)
-    sid = str(__import__("uuid").uuid4())
-    import json as _json
-
-    policy = str(req.metadata.get("policy", "CONTINUE")).upper()
-    if policy not in POLICIES:
-        raise HTTPException(422, "invalid adapter intervention policy")
-    with store.connect() as c:
-        c.execute(
-            "INSERT OR REPLACE INTO missions (mission_id,task_id,status,mode,policy,created_at,configuration_json) VALUES (?,?,?,?,?,?,?)",
-            (
-                sid,
-                req.task_id,
-                "connected",
-                "adapter",
-                policy,
-                __import__("datetime")
-                .datetime.now(__import__("datetime").timezone.utc)
-                .isoformat(),
-                _json.dumps(req.metadata),
-            ),
-        )
-    return {"session_id": sid, "status": "connected", "policy": policy}
-
-
-@app.post("/api/v1/adapter/events")
-def adapter_event(req: AdapterEvent, request: Request):
-    check_adapter_auth(request)
-    row = store.query("SELECT * FROM missions WHERE mission_id=?", (req.session_id,))
-    if not row:
-        raise HTTPException(404, "adapter session not found")
-    if row[0]["status"] in {"completed", "failed", "stopped"}:
-        raise HTTPException(
-            409, f"Adapter session {req.session_id} is in terminal state '{row[0]['status']}'"
-        )
-    e = req.event
-    if "step_index" not in e or not isinstance(e.get("step_index"), int) or e["step_index"] < 0:
-        raise HTTPException(422, "step_index must be a non-negative integer")
-    if "phase" not in e or e.get("phase") not in {
-        "PLANNING",
-        "EXECUTION",
-        "VERIFICATION",
-        "RECOVERY",
-        "COMPLETION",
-    }:
-        raise HTTPException(
-            422, "phase must be one of: PLANNING, EXECUTION, VERIFICATION, RECOVERY, COMPLETION"
-        )
-    allowed = {
-        "step_index",
-        "phase",
-        "event_type",
-        "agent_action",
-        "tool_name",
-        "success",
-        "error_code",
-        "observation",
-        "execution_latency_ms",
-    }
-    clean = {k: e[k] for k in e if k in allowed}
-    try:
-        ev = TrajectoryEvent(mission_id=req.session_id, task_id=row[0]["task_id"], **clean)
-    except Exception as ex:
-        raise HTTPException(422, f"invalid event: {ex}")
-    store.add_event(ev)
-    abnormal = (
-        ev.event_type
-        in {
-            "test_failure",
-            "tool_error",
-            "verification_failure",
-            "invalid_action",
-            "unexpected_environment",
-        }
-        or ev.success is False
-    )
-    response = {"accepted": True, "step_index": ev.step_index, "abnormal": abnormal}
-    if abnormal:
-        all_rows = store.query(
-            "SELECT * FROM trajectory_events WHERE mission_id=? ORDER BY step_index,id",
-            (req.session_id,),
-        )
-        events = []
-        for x in all_rows:
-            events.append(
-                TrajectoryEvent(
-                    mission_id=x["mission_id"],
-                    task_id=x["task_id"],
-                    timestamp=x["timestamp"],
-                    step_index=x["step_index"],
-                    phase=x["phase"],
-                    event_type=x["event_type"],
-                    agent_action=x["agent_action"],
-                    tool_name=x["tool_name"],
-                    execution_latency_ms=x["execution_latency_ms"],
-                    success=None if x["success"] is None else bool(x["success"]),
-                    error_code=x["error_code"],
-                    observation=x["observation"],
-                )
-            )
-        abnormal_step = min(
-            (
-                x.step_index
-                for x in events
-                if x.event_type
-                in {
-                    "test_failure",
-                    "tool_error",
-                    "verification_failure",
-                    "invalid_action",
-                    "unexpected_environment",
-                }
-                or x.success is False
-            ),
-            default=ev.step_index,
-        )
-        pred_event = max(events, key=lambda x: (x.step_index, x.timestamp))
-        ep = Episode(
-            episode_id=str(__import__("uuid").uuid4()),
-            mission_id=req.session_id,
-            task_id=row[0]["task_id"],
-            abnormal_step=abnormal_step,
-            prediction_step=pred_event.step_index,
-            abnormal_event_timestamp=next(
-                (x.timestamp for x in events if x.step_index == abnormal_step), ev.timestamp
-            ),
-            prediction_timestamp=pred_event.timestamp,
-            phase=pred_event.phase,
-            target="unresolved",
-            horizon_steps=settings.recovery_horizon_steps,
-            observation_steps=max(0, pred_event.step_index - abnormal_step),
-            mission_max_steps=settings.max_steps,
-        )
-        baseline = [
-            x for x in events if x.step_index < abnormal_step and x.execution_latency_ms is not None
-        ]
-        features = extract_features(
-            events,
-            ep,
-            baseline_events=baseline,
-            baseline_meta=phase_baseline(
-                baseline, ep.phase, ep.prediction_timestamp, ep.prediction_step
-            ),
-        )
-        threshold = float(
-            __import__("json").loads(row[0]["configuration_json"]).get("confidence_threshold", 0.65)
-        )
-        result = runtime_predict(features, threshold)
-        signals = {
-            k: features.get(k)
-            for k in (
-                "recent_error_rate",
-                "recent_success_rate",
-                "repeated_tool_rate",
-                "post_event_error_trend",
-                "post_event_success_trend",
-                "post_event_repair_attempts",
-                "phase",
-            )
-        }
-        evidence = {
-            "signals": signals,
-            "prediction_scope": f"events_at_or_before_step_{pred_event.step_index}",
-            "future_events_excluded": True,
-            "abnormal_event_step": abnormal_step,
-            "predictor_type": "heuristic",
-            "model_id": result["model_id"],
-        }
-        now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
-        with store.connect() as c:
-            c.execute(
-                """INSERT INTO runtime_predictions
-                (prediction_id,mission_id,step_index,probability_escalation,predicted_outcome,threshold,feature_version,created_at,reason_json,prediction_timestamp,prediction_horizon_steps,model_id,feature_snapshot_json,evidence_json)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (
-                    str(__import__("uuid").uuid4()),
-                    req.session_id,
-                    pred_event.step_index,
-                    result["probability_escalation"],
-                    result["predicted_outcome"],
-                    result["threshold"],
-                    result["feature_version"],
-                    now,
-                    __import__("json").dumps(evidence),
-                    pred_event.timestamp.isoformat(),
-                    settings.recovery_horizon_steps,
-                    result["model_id"],
-                    __import__("json").dumps(features, sort_keys=True),
-                    __import__("json").dumps(evidence, sort_keys=True),
-                ),
-            )
-            c.execute(
-                "INSERT INTO interventions (intervention_id,mission_id,action,status,created_at,reason) VALUES (?,?,?,?,?,?)",
-                (
-                    str(__import__("uuid").uuid4()),
-                    req.session_id,
-                    row[0]["policy"],
-                    "recommended",
-                    now,
-                    f"runtime_prediction={result['predicted_outcome']} probability={result['probability_escalation']:.4f}",
-                ),
-            )
-        response.update(
-            {
-                "prediction": result,
-                "evidence": signals,
-                "intervention_recommendation": row[0]["policy"],
-            }
-        )
-    return response
-
-
-@app.post("/api/v1/adapter/sessions/{session_id}/complete")
-def adapter_complete(session_id, req: AdapterCompletion, request: Request):
-    check_adapter_auth(request)
-    rows = store.query("SELECT * FROM missions WHERE mission_id=?", (session_id,))
-    if not rows:
-        raise HTTPException(404, "adapter session not found")
-    allowed = {"completed", "failed", "stopped", "paused", "awaiting_user"}
-    status = req.execution_status.strip().lower()
-    if status not in allowed:
-        raise HTTPException(422, "execution_status must be one of: " + ", ".join(sorted(allowed)))
-    events = store.query(
-        "SELECT id FROM trajectory_events WHERE mission_id=? LIMIT 1", (session_id,)
-    )
-    if not events:
-        raise HTTPException(
-            400, "cannot finalize an adapter session without recorded trajectory events"
-        )
-    # Client evidence records the external execution report; it is not treated as independent evaluation.
-    import json as _json
-
-    metadata = _json.loads(rows[0].get("configuration_json") or "{}")
-    metadata["external_completion_evidence"] = req.evidence
-    metadata["external_execution_status"] = status
-    with store.connect() as c:
-        c.execute(
-            "UPDATE missions SET status=?,updated_at=?,configuration_json=? WHERE mission_id=?",
-            (
-                status,
-                __import__("datetime")
-                .datetime.now(__import__("datetime").timezone.utc)
-                .isoformat(),
-                _json.dumps(metadata, sort_keys=True),
-                session_id,
-            ),
-        )
-    return {
-        "session_id": session_id,
-        "status": status,
-        "evaluation": "not_provided_by_adapter",
-        "note": "External completion evidence is recorded as client-reported metadata, not as an independent PHASETRACE evaluator result.",
-    }
-
-
-@app.get("/api/v1/reliability/summary")
-def reliability_summary():
-    return product.summary()
-
-
-@app.get("/api/v1/failures")
-def product_failures():
-    return store.query(
-        "SELECT p.*,e.target,e.phase,e.prediction_step FROM predictions p JOIN episodes e ON p.episode_id=e.episode_id WHERE (p.predicted_outcome='escalation' AND e.target='recovery') OR (p.predicted_outcome='recovery' AND e.target='escalation')"
-    )
-
-
-@app.get("/api/v1/experiments")
-def product_experiments():
-    return store.query("SELECT * FROM experiments ORDER BY created_at DESC")
-
-
-# Backward-compatible research observatory endpoints.
-@app.get("/tasks")
-def tasks():
-    return store.query("SELECT task_id,task_family,difficulty,version FROM tasks ORDER BY task_id")
-
-
-@app.get("/runs")
-def runs():
-    return store.query(
-        "SELECT mission_id,task_id,provider,provider_model,execution_mode,data_provenance,benchmark_version,started_at,finished_at,status FROM benchmark_runs ORDER BY started_at DESC"
-    )
-
-
-@app.get("/runs/{mission_id}")
-def run(mission_id):
-    r = store.query("SELECT * FROM benchmark_runs WHERE mission_id=?", (mission_id,))
-    if not r:
-        raise HTTPException(404, "run not found")
-    return {
-        "run": r[0],
-        "events": store.query(
-            "SELECT * FROM trajectory_events WHERE mission_id=? ORDER BY step_index", (mission_id,)
-        ),
-        "evaluations": store.query("SELECT * FROM evaluations WHERE mission_id=?", (mission_id,)),
-        "episodes": store.query(
-            "SELECT * FROM episodes WHERE mission_id=? ORDER BY prediction_step", (mission_id,)
-        ),
-    }
-
-
-@app.get("/episodes")
-def episodes():
-    return store.query(
-        "SELECT e.*,b.data_provenance,b.provider,b.provider_model FROM episodes e JOIN benchmark_runs b ON e.mission_id=b.mission_id ORDER BY e.mission_id,e.prediction_step"
-    )
-
-
-@app.get("/episodes/{episode_id}")
-def episode(episode_id):
-    e = store.query("SELECT * FROM episodes WHERE episode_id=?", (episode_id,))
-    if not e:
-        raise HTTPException(404, "episode not found")
-    return {
-        "episode": e[0],
-        "features": store.query("SELECT * FROM features WHERE episode_id=?", (episode_id,)),
-        "predictions": store.query("SELECT * FROM predictions WHERE episode_id=?", (episode_id,)),
-    }
-
-
-@app.get("/experiments")
-def experiments():
-    return store.query("SELECT * FROM experiments ORDER BY created_at DESC")
-
-
-@app.get("/metrics")
-def metrics():
-    return store.query("SELECT * FROM metrics ORDER BY model_id,metric")
-
-
-@app.get("/failures")
-def failures():
-    return product_failures()
-
-
-@app.get("/")
+@app.get("/", include_in_schema=False)
 def index():
-    p = frontend / "index.html"
-    if not p.exists():
+    page = FRONTEND / "index.html"
+    if not page.exists():
         raise HTTPException(404, "frontend unavailable")
-    return FileResponse(p)
+    return FileResponse(page)
+
+
+# --------------------------------------------------------------------------- tasks
+@api.get("/tasks")
+def list_tasks():
+    return [t.model_dump(mode="json") for t in missions.tasks()]
+
+
+@api.get("/tasks/{task_id}")
+def get_task(task_id: str):
+    task = missions.task(task_id)
+    if task is None:
+        raise HTTPException(404, "task not found")
+    return task.model_dump(mode="json")
+
+
+# --------------------------------------------------------------------------- missions
+@api.post("/missions", dependencies=[Depends(mission_rate_limit)])
+def create_mission(req: MissionCreate):
+    return missions.create(
+        req.task_id,
+        mission_text=req.mission_text,
+        mode=req.mode,
+        policy=req.policy,
+        confidence_threshold=req.confidence_threshold,
+    )
+
+
+@api.get("/missions")
+def list_missions(
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    status: str | None = Query(None, max_length=32),
+):
+    return store.list_missions(limit=limit, offset=offset, status=status)
+
+
+@api.get("/missions/{mission_id}")
+def get_mission(mission_id: str):
+    return missions.detail(mission_id)
+
+
+@api.delete("/missions/{mission_id}", status_code=204)
+def delete_mission(mission_id: str):
+    missions.delete(mission_id)
+    return Response(status_code=204)
+
+
+@api.get("/missions/{mission_id}/export")
+def export_mission(mission_id: str):
+    detail = missions.detail(mission_id)
+    payload = {
+        "exported_by": f"PHASETRACE {SOFTWARE_VERSION}",
+        "versions": {
+            "benchmark": settings.benchmark_version,
+            "lifecycle": settings.lifecycle_version,
+            "feature": settings.feature_version,
+            "target_definition": settings.target_definition_version,
+        },
+        **detail,
+    }
+    return Response(
+        json.dumps(payload, indent=2, default=str),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="phasetrace-{mission_id}.json"'},
+    )
+
+
+@api.post("/missions/{mission_id}/start")
+def start_mission(mission_id: str):
+    return missions.start(mission_id)
+
+
+@api.post("/missions/{mission_id}/continue")
+def continue_mission(mission_id: str):
+    return missions.intervene(mission_id, "CONTINUE", approved=True)
+
+
+@api.post("/missions/{mission_id}/pause")
+def pause_mission(mission_id: str):
+    return missions.intervene(mission_id, "ASK_USER", approved=False)
+
+
+@api.post("/missions/{mission_id}/intervene")
+def intervene(mission_id: str, req: InterventionRequest):
+    return missions.intervene(mission_id, req.action, req.approved, user_input=req.user_input)
+
+
+@api.post("/missions/{mission_id}/stop")
+def stop_mission(mission_id: str):
+    return missions.intervene(mission_id, "STOP", approved=True)
+
+
+@api.get("/missions/{mission_id}/events")
+def mission_events(mission_id: str):
+    return missions.detail(mission_id)["events"]
+
+
+@api.get("/missions/{mission_id}/trajectory")
+def mission_trajectory(mission_id: str):
+    return missions.detail(mission_id)["events"]
+
+
+@api.get("/missions/{mission_id}/analysis")
+def mission_analysis(mission_id: str):
+    detail = missions.detail(mission_id)
+    return {
+        key: detail[key]
+        for key in ("episodes", "predictions", "runtime_predictions", "interventions")
+    }
+
+
+@api.get("/missions/{mission_id}/evaluation")
+def mission_evaluation(mission_id: str):
+    return missions.detail(mission_id)["evaluations"]
+
+
+# --------------------------------------------------------------------------- adapter
+@api.post("/adapter/sessions", dependencies=[Depends(mission_rate_limit)])
+def adapter_session(req: AdapterSession):
+    return adapter_service.create_session(store, req.task_id, req.metadata)
+
+
+@api.post("/adapter/events")
+def adapter_event(req: AdapterEvent):
+    return adapter_service.add_event(store, req.session_id, req.event)
+
+
+@api.post("/adapter/sessions/{session_id}/complete")
+def adapter_complete(session_id: str, req: AdapterCompletion):
+    try:
+        return adapter_service.complete_session(
+            store, session_id, req.execution_status, req.evidence
+        )
+    except MissionError:
+        raise
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+# --------------------------------------------------------------------------- analytics
+@api.get("/reliability/summary")
+def reliability_summary():
+    return missions.summary()
+
+
+@api.get("/failures")
+def prediction_failures():
+    return store.query(
+        "SELECT p.*, e.target, e.phase, e.prediction_step, e.mission_id, e.task_id "
+        "FROM predictions p JOIN episodes e ON p.episode_id = e.episode_id "
+        "WHERE (p.predicted_outcome='escalation' AND e.target='recovery') "
+        "OR (p.predicted_outcome='recovery' AND e.target='escalation')"
+    )
+
+
+@api.get("/experiments")
+def list_experiments():
+    return store.query("SELECT * FROM experiments ORDER BY created_at DESC")
+
+
+@api.get("/research/status")
+def research_status():
+    sufficiency = check_sufficiency(store)
+    experiments = store.query("SELECT * FROM experiments ORDER BY created_at DESC LIMIT 1")
+    latest = None
+    if experiments:
+        exp = experiments[0]
+        latest = {
+            "experiment_id": exp["experiment_id"],
+            "created_at": exp["created_at"],
+            "manifest": json.loads(exp["manifest_json"]),
+            "metrics": store.query(
+                "SELECT model_id, metric, value FROM metrics WHERE experiment_id=? "
+                "ORDER BY model_id, metric",
+                (exp["experiment_id"],),
+            ),
+        }
+    return {
+        "counts": dataset_counts(store),
+        "sufficiency": {**asdict(sufficiency), "reasons": list(sufficiency.reasons)},
+        "requirements": {
+            "task_groups": settings.min_task_groups,
+            "executions_per_task": settings.min_executions_per_task,
+            "recovery_episodes": settings.min_recovery_episodes,
+            "escalation_episodes": settings.min_escalation_episodes,
+            "recovery_task_groups": settings.min_recovery_task_groups,
+            "escalation_task_groups": settings.min_escalation_task_groups,
+        },
+        "latest_experiment": latest,
+    }
+
+
+# --------------------------------------------------------------------------- legacy research observatory
+@legacy.get("/tasks")
+def legacy_tasks():
+    return store.query(
+        "SELECT task_id, task_family, difficulty, version FROM tasks ORDER BY task_id"
+    )
+
+
+@legacy.get("/runs")
+def legacy_runs():
+    return store.query(
+        "SELECT mission_id, task_id, provider, provider_model, execution_mode, data_provenance, "
+        "benchmark_version, started_at, finished_at, status FROM benchmark_runs "
+        "ORDER BY started_at DESC"
+    )
+
+
+@legacy.get("/runs/{mission_id}")
+def legacy_run(mission_id: str):
+    run = store.query("SELECT * FROM benchmark_runs WHERE mission_id=?", (mission_id,))
+    if not run:
+        raise HTTPException(404, "run not found")
+    args = (mission_id,)
+    return {
+        "run": run[0],
+        "events": store.query(
+            "SELECT * FROM trajectory_events WHERE mission_id=? ORDER BY step_index", args
+        ),
+        "evaluations": store.query("SELECT * FROM evaluations WHERE mission_id=?", args),
+        "episodes": store.query(
+            "SELECT * FROM episodes WHERE mission_id=? ORDER BY prediction_step", args
+        ),
+    }
+
+
+@legacy.get("/episodes")
+def legacy_episodes():
+    return store.query(
+        "SELECT e.*, b.data_provenance, b.provider, b.provider_model FROM episodes e "
+        "JOIN benchmark_runs b ON e.mission_id = b.mission_id ORDER BY e.mission_id, e.prediction_step"
+    )
+
+
+@legacy.get("/episodes/{episode_id}")
+def legacy_episode(episode_id: str):
+    episode = store.query("SELECT * FROM episodes WHERE episode_id=?", (episode_id,))
+    if not episode:
+        raise HTTPException(404, "episode not found")
+    args = (episode_id,)
+    return {
+        "episode": episode[0],
+        "features": store.query("SELECT * FROM features WHERE episode_id=?", args),
+        "predictions": store.query("SELECT * FROM predictions WHERE episode_id=?", args),
+    }
+
+
+@legacy.get("/experiments")
+def legacy_experiments():
+    return list_experiments()
+
+
+@legacy.get("/metrics")
+def legacy_metrics():
+    return store.query("SELECT * FROM metrics ORDER BY model_id, metric")
+
+
+@legacy.get("/failures")
+def legacy_failures():
+    return prediction_failures()
+
+
+app.include_router(api)
+app.include_router(legacy)

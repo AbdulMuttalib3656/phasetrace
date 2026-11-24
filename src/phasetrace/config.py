@@ -110,7 +110,7 @@ class Settings:
 
     # Versioned research configuration
     benchmark_version: str = _cfg.get("benchmark_version", "1.0.0")
-    lifecycle_version: str = _cfg.get("lifecycle_version", "1.0.0")
+    lifecycle_version: str = _cfg.get("lifecycle_version", "1.1.0")
     abnormal_event_version: str = _cfg.get("abnormal_event_version", "1.0.0")
     target_definition_version: str = _cfg.get("target_definition_version", "3.1.0")
     feature_version: str = _cfg.get("feature_version", "2.3.0")

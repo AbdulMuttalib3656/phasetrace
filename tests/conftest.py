@@ -17,6 +17,7 @@ os.environ.update(
         "PHASETRACE_EXECUTOR": "local",
         "PHASETRACE_API_KEY": "",
         "GROQ_API_KEY": "",
+        "PHASETRACE_MISSION_RATE_LIMIT": "0",
     }
 )
 

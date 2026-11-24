@@ -1,11 +1,14 @@
 from __future__ import annotations
-from datetime import datetime, timezone
+
+from datetime import UTC, datetime
 from typing import Any, Literal
-from pydantic import BaseModel, Field, ConfigDict
+
+from pydantic import BaseModel, ConfigDict, Field
 
 Phase = Literal["PLANNING", "EXECUTION", "VERIFICATION", "RECOVERY", "COMPLETION"]
 Outcome = Literal["recovery", "escalation", "unresolved"]
 DataProvenance = Literal["REAL_GROQ", "MOCK", "SYNTHETIC", "DEMO"]
+
 
 class TaskSpec(BaseModel):
     task_id: str
@@ -26,11 +29,12 @@ class TaskSpec(BaseModel):
     hidden_evaluator_assets: str | None = None
     resource_limits: dict[str, Any] = Field(default_factory=dict)
 
+
 class TrajectoryEvent(BaseModel):
     model_config = ConfigDict(extra="forbid")
     mission_id: str
     task_id: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
     step_index: int
     phase: Phase
     event_type: str
@@ -45,6 +49,7 @@ class TrajectoryEvent(BaseModel):
     evidence_changes: dict[str, Any] = Field(default_factory=dict)
     state_context: dict[str, Any] = Field(default_factory=dict)
 
+
 class EvaluationResult(BaseModel):
     evaluation_id: str
     mission_id: str
@@ -55,7 +60,8 @@ class EvaluationResult(BaseModel):
     tests_passed: int = 0
     tests_failed: int = 0
     timeout: bool = False
-    evaluation_timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    evaluation_timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
 
 class Episode(BaseModel):
     episode_id: str
@@ -80,6 +86,7 @@ class Episode(BaseModel):
     dataset_version: str = "1.0.0"
     data_provenance: DataProvenance = "MOCK"
 
+
 class Prediction(BaseModel):
     episode_id: str
     model_id: str
@@ -88,5 +95,6 @@ class Prediction(BaseModel):
     threshold: float
     feature_version: str
 
+
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)

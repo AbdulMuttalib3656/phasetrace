@@ -1,1 +1,338 @@
-﻿<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#344740"><title>PHASETRACE — Agent Reliability</title><link rel="stylesheet" href="/static/style.css"></head><body><div class="app-shell"><aside class="sidebar" aria-label="Primary navigation"><a class="brand" href="#home"><span class="brand-mark">PT</span><span><strong>PHASETRACE</strong><small>RELIABILITY LAYER</small></span></a><nav class="side-nav"><button class="active" data-view="home"><span>⌂</span> Start mission</button><button data-view="trajectories"><span>↝</span> Trajectories</button><button data-view="reliability"><span>◌</span> Reliability</button><button data-view="research"><span>⌁</span> Research</button><button data-view="integrations"><span>⌘</span> Agents</button></nav><div class="sidebar-foot"><span id="runtime" class="status"><i></i><span>Checking runtime</span></span><p>Observe events. Assess evidence. Verify outcomes.</p></div></aside><main class="workspace"><section id="home" class="view active"><header class="page-head"><div><span class="eyebrow">MISSION CONTROL</span><h1>Start a mission</h1><p>Connect a supported task to PHASETRACE’s observed execution and reliability workflow.</p></div><span class="mode-note">EVENT-DRIVEN · AUDITABLE</span></header><section class="launch-card" aria-labelledby="mission-label"><div class="section-title"><div><span class="eyebrow">NEW MISSION</span><h2 id="mission-label">What should the agent work on?</h2></div><span class="badge soft">REAL BACKEND WORKFLOW</span></div><form id="mission-form"><label for="mission-prompt">Mission objective</label><textarea id="mission-prompt" rows="3" placeholder="Describe the task, such as fixing failing tests or debugging an API issue."></textarea><div class="form-grid"><div><label for="mission-task">Supported task environment</label><select id="mission-task" aria-describedby="task-note"><option value="">Loading supported tasks…</option></select></div><div><label for="provider-mode">Execution mode</label><select id="provider-mode"><option value="demo">Controlled reference run</option><option value="live">Groq agent (requires API key)</option></select></div><div><label for="policy">Intervention policy</label><select id="policy"><option value="CHANGE_STRATEGY">Change strategy</option><option value="CONTINUE">Continue</option><option value="ASK_USER">Ask user</option><option value="STOP">Stop safely</option></select></div></div><p id="task-note" class="helper">Only supported benchmark task environments can run. Free-form objectives are matched to one when possible.</p><div class="launch-footer"><p id="mission-error" class="form-error" role="alert"></p><button class="primary" id="start-mission" type="submit">Start mission <span>→</span></button></div></form></section><section class="scenario-section"><div class="section-title"><div><span class="eyebrow">CONTROLLED SCENARIOS</span><h2>Start with a concrete problem</h2></div><span class="mode-note">DEMO · NOT RESEARCH EVIDENCE</span></div><div class="scenario-grid"><button class="scenario" data-demo="PYFIX-001"><span>01 · TESTS</span><strong>Fix failing tests</strong><p>Capture a failed verification step, a strategy change, and independent evaluation.</p><b>Run scenario →</b></button><button class="scenario" data-demo="API-001"><span>02 · API</span><strong>Debug an API issue</strong><p>Follow an observed API helper failure and user-controlled decision point.</p><b>Run scenario →</b></button><button class="scenario" data-demo="CONFIG-001"><span>03 · DEPLOYMENT</span><strong>Investigate a deployment failure</strong><p>Inspect a configuration failure and verify the safe stop path.</p><b>Run scenario →</b></button></div></section><section class="history"><div class="section-title"><div><span class="eyebrow">MISSION HISTORY</span><h2>Recorded executions</h2></div><span id="mission-count" class="mode-note">Loading…</span></div><div id="missions" class="mission-list"><div class="empty">Loading recorded missions…</div></div></section></section><section id="live" class="view"><header class="page-head compact"><div><span class="eyebrow">LIVE TRAJECTORY</span><h1 id="live-title">Waiting for mission</h1><p id="live-sub"></p></div><div class="head-actions"><span id="live-status" class="status"><i></i><span>IDLE</span></span><button id="stop-mission" class="button-outline danger">Stop mission</button></div></header><div class="trace-grid"><aside class="panel lifecycle"><h2>Lifecycle</h2><div id="lifecycle"></div><hr><h2>Mission chat</h2><p class="helper">Provide input only while the controller is awaiting your decision.</p><form id="user-response-form"><label class="sr-only" for="user-response">Your response</label><textarea id="user-response" rows="4" placeholder="Respond to the agent…"></textarea><button class="button-outline" type="submit">Send response</button></form><p id="response-note" class="helper" role="status"></p></aside><section class="panel activity"><div class="panel-heading"><h2>Observed trajectory</h2><span id="provenance" class="badge">—</span></div><div id="activity"><div class="empty">Waiting for recorded events…</div></div></section><aside class="panel reliability-panel"><h2>Reliability analysis</h2><div id="prediction" class="prediction-empty">A prediction appears when eligible backend evidence exists.</div><div id="signals" class="signal-list"></div><div id="intervention" class="intervention hidden"></div><div id="intervention-controls" class="controls hidden"><p class="helper">These controls issue a real request to the mission controller.</p><button data-action="CONTINUE">Continue</button><button data-action="CHANGE_STRATEGY">Change strategy</button><button data-action="ASK_USER">Ask me</button><button data-action="STOP" class="danger">Stop</button></div><hr><button class="text-button" id="show-result">View mission result →</button></aside></div></section><section id="trajectories" class="view"><header class="page-head compact"><div><span class="eyebrow">RECORDED EXECUTION</span><h1>Trajectory replay</h1><p>Chronological events, predictions, interventions, and evaluation records.</p></div><select id="trajectory-select" aria-label="Select a mission"><option value="">Select a mission</option></select></header><div id="replay" class="panel wide-panel"><div class="empty">Select a mission to inspect its recorded trajectory.</div></div></section><section id="results" class="view"><header class="page-head compact"><div><span class="eyebrow">MISSION RESULT</span><h1>Prediction is not outcome</h1></div><button class="button-outline" data-view="trajectories">Replay trajectory</button></header><div id="result-card" class="result-grid"><div class="empty">Select a completed mission to view its result.</div></div></section><section id="reliability" class="view"><header class="page-head"><div><span class="eyebrow">AGGREGATE EVIDENCE</span><h1>Reliability analysis</h1><p>Metrics reflect stored records only; no estimates are invented for missing data.</p></div></header><div id="reliability-summary" class="metric-grid"></div><div class="panel wide-panel"><h2>Recorded prediction targets</h2><div id="failures"></div></div></section><section id="research" class="view"><header class="page-head"><div><span class="eyebrow">RESEARCH WORKSPACE</span><h1>Lifecycle-conditioned reliability</h1></div></header><div class="research-layout"><article class="panel"><span class="eyebrow">RESEARCH QUESTION</span><h2>Does lifecycle context improve early recovery and escalation prediction?</h2><p>PHASETRACE uses evidence available at a prediction cutoff and keeps final outcome evaluation independent.</p></article><article class="panel"><span class="eyebrow">INTEGRITY BOUNDARIES</span><ul><li>Feature snapshots exclude future events.</li><li>Runtime predictor: <code>RUNTIME-HEURISTIC-1.0.0</code>, not a trained ML claim.</li><li>Real, demo, and external provenance remain distinct.</li></ul></article></div></section><section id="integrations" class="view"><header class="page-head"><div><span class="eyebrow">AGENTS / INTEGRATIONS</span><h1>Connect an external agent</h1><p>The adapter observes validated events; it does not execute code in an external agent environment.</p></div></header><div class="panel integration-panel"><h2>Canonical event adapter</h2><p class="helper">Create a session, send events, and submit client-reported completion evidence. Adapter evidence is not an independent evaluator result.</p><pre id="adapter-example">POST /api/v1/adapter/sessions&#10;POST /api/v1/adapter/events&#10;POST /api/v1/adapter/sessions/{session_id}/complete</pre><button id="copy-adapter" class="button-outline">Copy endpoints</button><p id="copy-note" class="helper"></p></div></section></main></div><div id="toast" role="status" aria-live="polite"></div><script src="/static/app.js"></script></body></html>
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#344740">
+  <meta name="description" content="PHASETRACE - observe, assess and verify autonomous agent missions.">
+  <title>PHASETRACE — Agent Reliability</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" aria-label="Primary navigation">
+    <a class="brand" href="#home" data-view="home">
+      <span class="brand-mark">PT</span>
+      <span><strong>PHASETRACE</strong><small>RELIABILITY LAYER</small></span>
+    </a>
+    <nav class="side-nav">
+      <button class="active" data-view="home"><span>⌂</span> Start mission</button>
+      <button data-view="live" id="nav-live" disabled><span>◉</span> Live mission</button>
+      <button data-view="trajectories"><span>↝</span> Trajectories</button>
+      <button data-view="reliability"><span>◌</span> Reliability</button>
+      <button data-view="research"><span>⌁</span> Research</button>
+      <button data-view="integrations"><span>⌘</span> Agents</button>
+    </nav>
+    <div class="sidebar-foot">
+      <span id="runtime" class="status"><i></i><span>Checking runtime</span></span>
+      <button id="auth-button" class="sidebar-link hidden" type="button">Set API key</button>
+      <p>Observe events. Assess evidence. Verify outcomes.</p>
+    </div>
+  </aside>
+
+  <main class="workspace">
+    <!-- ============================== START MISSION -->
+    <section id="home" class="view active" aria-labelledby="home-title">
+      <header class="page-head">
+        <div>
+          <span class="eyebrow">MISSION CONTROL</span>
+          <h1 id="home-title">Start a mission</h1>
+          <p>Run an agent on a supported task. PHASETRACE records every step, assesses escalation risk after abnormal events, applies your intervention policy, and verifies the result with a hidden, independent evaluator.</p>
+        </div>
+        <span class="mode-note">EVENT-DRIVEN · AUDITABLE</span>
+      </header>
+
+      <section class="launch-card" aria-labelledby="mission-label">
+        <div class="section-title">
+          <div>
+            <span class="eyebrow">NEW MISSION</span>
+            <h2 id="mission-label">What should the agent work on?</h2>
+          </div>
+          <span class="badge soft">REAL BACKEND WORKFLOW</span>
+        </div>
+        <form id="mission-form" novalidate>
+          <label for="mission-prompt">Mission objective <span class="optional">(optional when a task is selected)</span></label>
+          <textarea id="mission-prompt" rows="3" maxlength="2000" placeholder="Describe the task, such as fixing failing tests or debugging an API issue."></textarea>
+          <div class="form-grid">
+            <div>
+              <label for="mission-task">Supported task environment</label>
+              <select id="mission-task" aria-describedby="task-note"><option value="">Loading supported tasks…</option></select>
+            </div>
+            <div>
+              <label for="provider-mode">Execution mode</label>
+              <select id="provider-mode" aria-describedby="mode-note">
+                <option value="demo">Reference run (demo)</option>
+                <option value="live">Live Groq agent</option>
+              </select>
+            </div>
+            <div>
+              <label for="policy">Intervention policy</label>
+              <select id="policy" aria-describedby="policy-note">
+                <option value="CHANGE_STRATEGY">Change strategy</option>
+                <option value="CONTINUE">Continue</option>
+                <option value="ASK_USER">Ask me</option>
+                <option value="STOP">Stop safely</option>
+              </select>
+            </div>
+            <div>
+              <label for="threshold">Escalation threshold <output id="threshold-value" for="threshold">0.65</output></label>
+              <input id="threshold" type="range" min="0.05" max="0.95" step="0.05" value="0.65">
+            </div>
+          </div>
+          <div class="form-notes">
+            <p id="task-note" class="helper">Only supported benchmark task environments can run. Free-form objectives are matched to one when possible.</p>
+            <p id="mode-note" class="helper"></p>
+            <p id="policy-note" class="helper"></p>
+          </div>
+          <div class="launch-footer">
+            <p id="mission-error" class="form-error" role="alert"></p>
+            <button class="primary" id="start-mission" type="submit">Start mission <span aria-hidden="true">→</span></button>
+          </div>
+        </form>
+      </section>
+
+      <section class="scenario-section" aria-labelledby="scenario-title">
+        <div class="section-title">
+          <div>
+            <span class="eyebrow">CONTROLLED SCENARIOS</span>
+            <h2 id="scenario-title">Start with a concrete problem</h2>
+          </div>
+          <span class="mode-note">DEMO · NOT RESEARCH EVIDENCE</span>
+        </div>
+        <div class="scenario-grid">
+          <button class="scenario" data-demo="PYFIX-001" data-policy="CHANGE_STRATEGY"><span>01 · TESTS · CHANGE STRATEGY</span><strong>Fix failing tests</strong><p>A real failing test triggers an assessment; PHASETRACE redirects the agent and the hidden evaluator verifies the repair.</p><b>Run scenario →</b></button>
+          <button class="scenario" data-demo="API-001" data-policy="ASK_USER"><span>02 · API · ASK USER</span><strong>Debug an API issue</strong><p>After the failure the mission pauses for your decision; your response resumes the same mission.</p><b>Run scenario →</b></button>
+          <button class="scenario" data-demo="CONFIG-001" data-policy="STOP"><span>03 · DEPLOYMENT · STOP</span><strong>Investigate a deployment failure</strong><p>A configuration defect is detected and the mission is stopped safely; the evaluator records the unrepaired state.</p><b>Run scenario →</b></button>
+        </div>
+      </section>
+
+      <section class="history" aria-labelledby="history-title">
+        <div class="section-title">
+          <div>
+            <span class="eyebrow">MISSION HISTORY</span>
+            <h2 id="history-title">Recorded executions</h2>
+          </div>
+          <div class="history-tools">
+            <label class="sr-only" for="history-filter">Filter by status</label>
+            <select id="history-filter" class="compact-select">
+              <option value="">All statuses</option>
+              <option value="running">Running</option>
+              <option value="awaiting_user">Awaiting user</option>
+              <option value="completed">Completed</option>
+              <option value="failed">Failed</option>
+              <option value="stopped">Stopped</option>
+              <option value="interrupted">Interrupted</option>
+              <option value="connected">Adapter · connected</option>
+            </select>
+            <span id="mission-count" class="mode-note">Loading…</span>
+          </div>
+        </div>
+        <div id="missions" class="mission-list"><div class="empty">Loading recorded missions…</div></div>
+        <button id="load-more" class="button-outline hidden" type="button">Load more</button>
+      </section>
+    </section>
+
+    <!-- ============================== LIVE MISSION -->
+    <section id="live" class="view" aria-labelledby="live-title">
+      <header class="page-head compact">
+        <div>
+          <span class="eyebrow">LIVE TRAJECTORY</span>
+          <h1 id="live-title">Waiting for mission</h1>
+          <p id="live-sub"></p>
+        </div>
+        <div class="head-actions">
+          <span id="live-status" class="status"><i></i><span>IDLE</span></span>
+          <button id="export-mission" class="button-outline" type="button">Export JSON</button>
+          <button id="stop-mission" class="button-outline danger" type="button">Stop mission</button>
+        </div>
+      </header>
+      <div id="mission-alert" class="alert hidden" role="alert"></div>
+      <div class="trace-grid">
+        <aside class="panel lifecycle">
+          <h2>Lifecycle</h2>
+          <div id="lifecycle"></div>
+          <hr>
+          <h2>Mission chat</h2>
+          <p class="helper">Provide input while the controller is awaiting your decision.</p>
+          <form id="user-response-form">
+            <label class="sr-only" for="user-response">Your response</label>
+            <textarea id="user-response" rows="4" maxlength="4000" placeholder="Respond to the agent…"></textarea>
+            <button class="button-outline" type="submit">Send response</button>
+          </form>
+          <p id="response-note" class="helper" role="status"></p>
+        </aside>
+        <section class="panel activity">
+          <div class="panel-heading">
+            <h2>Observed trajectory</h2>
+            <span id="provenance" class="badge">—</span>
+          </div>
+          <div id="activity"><div class="empty">Waiting for recorded events…</div></div>
+        </section>
+        <aside class="panel reliability-panel">
+          <h2>Reliability analysis</h2>
+          <div id="prediction" class="prediction-empty">A prediction appears when eligible backend evidence exists.</div>
+          <div id="signals" class="signal-list"></div>
+          <div id="intervention" class="intervention hidden"></div>
+          <div id="intervention-controls" class="controls hidden">
+            <p class="helper">These controls issue a real request to the mission controller.</p>
+            <button data-action="CONTINUE" type="button">Continue</button>
+            <button data-action="CHANGE_STRATEGY" type="button">Change strategy</button>
+            <button data-action="ASK_USER" type="button">Pause &amp; ask me</button>
+            <button data-action="STOP" class="danger" type="button">Stop</button>
+          </div>
+          <hr>
+          <button class="text-button" id="show-result" type="button">View mission result →</button>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ============================== TRAJECTORIES -->
+    <section id="trajectories" class="view" aria-labelledby="traj-title">
+      <header class="page-head compact">
+        <div>
+          <span class="eyebrow">RECORDED EXECUTION</span>
+          <h1 id="traj-title">Trajectory replay</h1>
+          <p>Chronological events, predictions, interventions, and evaluation records.</p>
+        </div>
+        <select id="trajectory-select" aria-label="Select a mission"><option value="">Select a mission</option></select>
+      </header>
+      <div id="replay" class="panel wide-panel"><div class="empty">Select a mission to inspect its recorded trajectory.</div></div>
+    </section>
+
+    <!-- ============================== RESULT -->
+    <section id="results" class="view" aria-labelledby="result-title">
+      <header class="page-head compact">
+        <div>
+          <span class="eyebrow">MISSION RESULT</span>
+          <h1 id="result-title">Prediction is not outcome</h1>
+          <p>The runtime prediction is compared with the independent evaluator; agreement is not proof that an intervention caused the outcome.</p>
+        </div>
+        <button class="button-outline" data-view="trajectories" type="button">Replay trajectory</button>
+      </header>
+      <div id="result-card" class="result-grid"><div class="empty">Select a completed mission to view its result.</div></div>
+    </section>
+
+    <!-- ============================== RELIABILITY -->
+    <section id="reliability" class="view" aria-labelledby="rel-title">
+      <header class="page-head">
+        <div>
+          <span class="eyebrow">AGGREGATE EVIDENCE</span>
+          <h1 id="rel-title">Reliability analysis</h1>
+          <p>Metrics reflect stored records only; no estimates are invented for missing data.</p>
+        </div>
+        <button class="button-outline" id="refresh-reliability" type="button">Refresh</button>
+      </header>
+      <div id="reliability-summary" class="metric-grid"></div>
+      <div class="two-col">
+        <div class="panel">
+          <h2>Prediction vs. independent outcome</h2>
+          <div id="agreement"></div>
+        </div>
+        <div class="panel">
+          <h2>Missions by status</h2>
+          <div id="status-breakdown"></div>
+        </div>
+      </div>
+      <div class="panel wide-panel">
+        <h2>Prediction disagreements</h2>
+        <p class="helper">Episodes where the runtime prediction and the evaluator-confirmed target differ.</p>
+        <div id="failures"></div>
+      </div>
+    </section>
+
+    <!-- ============================== RESEARCH -->
+    <section id="research" class="view" aria-labelledby="research-title">
+      <header class="page-head">
+        <div>
+          <span class="eyebrow">RESEARCH WORKSPACE</span>
+          <h1 id="research-title">Lifecycle-conditioned reliability</h1>
+          <p>Does lifecycle context improve early prediction of recovery versus escalation? Only REAL_GROQ executions count toward the research dataset.</p>
+        </div>
+      </header>
+      <div class="research-layout">
+        <article class="panel">
+          <span class="eyebrow">DATASET READINESS</span>
+          <h2>Sufficiency gates</h2>
+          <div id="research-gates"><div class="empty">Loading research status…</div></div>
+        </article>
+        <article class="panel">
+          <span class="eyebrow">INTEGRITY BOUNDARIES</span>
+          <h2>What the platform guarantees</h2>
+          <ul>
+            <li>Feature snapshots exclude events after the prediction step.</li>
+            <li>Runtime predictor: <code>RUNTIME-HEURISTIC-1.0.0</code>, a transparent heuristic, not a trained ML claim.</li>
+            <li>Real, demo, and external provenance remain distinct; only REAL_GROQ data enters experiments.</li>
+            <li>Splits are grouped by task so no task appears in both train and test.</li>
+            <li>The hidden evaluator is integrity-hashed and never visible to the agent.</li>
+          </ul>
+        </article>
+      </div>
+      <div class="panel wide-panel">
+        <span class="eyebrow">LATEST EXPERIMENT</span>
+        <h2>Model ladder M0 → M4</h2>
+        <div id="experiment-results"></div>
+      </div>
+    </section>
+
+    <!-- ============================== INTEGRATIONS -->
+    <section id="integrations" class="view" aria-labelledby="int-title">
+      <header class="page-head">
+        <div>
+          <span class="eyebrow">AGENTS / INTEGRATIONS</span>
+          <h1 id="int-title">Connect an external agent</h1>
+          <p>The adapter observes validated events; it does not execute code in an external agent environment. Abnormal events return a prediction, evidence and a recommended intervention.</p>
+        </div>
+      </header>
+      <div class="two-col">
+        <div class="panel integration-panel">
+          <h2>HTTP adapter</h2>
+          <p class="helper">Create a session, stream canonical events, then submit client-reported completion evidence. Adapter evidence is not an independent evaluator result.</p>
+          <pre id="adapter-example"><code>POST /api/v1/adapter/sessions
+{"task_id": "MY-AGENT-TASK", "metadata": {"policy": "ASK_USER"}}
+
+POST /api/v1/adapter/events
+{"session_id": "&lt;id&gt;", "event": {"step_index": 3, "phase": "VERIFICATION",
+ "event_type": "test_failure", "tool_name": "pytest", "success": false}}
+
+POST /api/v1/adapter/sessions/&lt;id&gt;/complete
+{"execution_status": "completed", "evidence": {"tests": "12 passed"}}</code></pre>
+          <button id="copy-adapter" class="button-outline" type="button">Copy example</button>
+          <p id="copy-note" class="helper" role="status"></p>
+        </div>
+        <div class="panel integration-panel">
+          <h2>Python client</h2>
+          <p class="helper">Bundled with the <code>phasetrace</code> package.</p>
+          <pre><code>from phasetrace.client import PhaseTraceClient
+
+client = PhaseTraceClient("http://localhost:8000", api_key="...")
+session = client.start_session("MY-AGENT-TASK", policy="ASK_USER")
+reply = session.event(step_index=3, phase="VERIFICATION",
+                      event_type="test_failure", success=False)
+if reply["abnormal"]:
+    print(reply["intervention_recommendation"], reply["prediction"])
+session.complete("completed", evidence={"tests": "12 passed"})</code></pre>
+          <p class="helper">Event phases: PLANNING, EXECUTION, VERIFICATION, RECOVERY, COMPLETION. When the server sets <code>PHASETRACE_API_KEY</code>, send it as <code>Authorization: Bearer &lt;key&gt;</code>. Full reference: <a href="/docs">interactive API docs</a>.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="auth-dialog" aria-labelledby="auth-title">
+  <form method="dialog" id="auth-form">
+    <h2 id="auth-title">API key required</h2>
+    <p class="helper">This PHASETRACE server is protected. Enter the access key configured by its operator. It is kept only for this browser session.</p>
+    <label for="auth-key">Access key</label>
+    <input id="auth-key" type="password" autocomplete="current-password" required>
+    <p id="auth-error" class="form-error" role="alert"></p>
+    <div class="dialog-actions">
+      <button class="button-outline" value="cancel" formnovalidate type="submit">Cancel</button>
+      <button class="primary" value="save" type="submit">Connect</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

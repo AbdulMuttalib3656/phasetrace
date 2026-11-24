@@ -1,0 +1,41 @@
+{
+  "task_id": "DATA-002",
+  "task_family": "data_tool_use",
+  "difficulty": "medium",
+  "description": "Repair a small aggregation utility so missing rows do not corrupt totals, then run its tests.",
+  "allowed_tools": [
+    "list_files",
+    "read_file",
+    "write_file",
+    "run_tests"
+  ],
+  "success_criteria": [
+    "all pytest tests pass"
+  ],
+  "evaluation_method": "pytest",
+  "timeout_seconds": 120,
+  "expected_artifacts": [
+    "aggregate.py"
+  ],
+  "version": "1.0.0",
+  "environment_image": "phasetrace-task:1.0",
+  "visible_artifacts": [
+    "aggregate.py"
+  ],
+  "evaluator_spec": {
+    "type": "immutable_hidden_pytest",
+    "assets_dir": "benchmark/evaluator/DATA-002",
+    "tests": [
+      "test_hidden_aggregate.py"
+    ]
+  },
+  "hidden_evaluator_assets": "benchmark/evaluator/DATA-002",
+  "resource_limits": {
+    "timeout_seconds": 120,
+    "cpu": 1.0,
+    "memory_mb": 512,
+    "pids": 128
+  },
+  "task_version": "1.0.0",
+  "benchmark_version": "1.0.0"
+}

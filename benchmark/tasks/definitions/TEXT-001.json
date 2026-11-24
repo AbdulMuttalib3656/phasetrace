@@ -1,0 +1,10 @@
+{
+  "task_id":"TEXT-001","task_family":"data_tool_use","difficulty":"medium",
+  "description":"Repair a text normalization utility so repeated whitespace and Unicode punctuation are normalized consistently, then run its tests.",
+  "allowed_tools":["list_files","read_file","write_file","run_tests"],
+  "success_criteria":["all pytest tests pass"],"evaluation_method":"pytest","timeout_seconds":120,
+  "expected_artifacts":["normalize.py"],"version":"1.0.0","task_version":"1.0.0","benchmark_version":"1.0.0",
+  "environment_image":"phasetrace-task:1.0","visible_artifacts":["normalize.py","test_normalize.py"],
+  "evaluator_spec":{"type":"immutable_hidden_pytest","assets_dir":"benchmark/evaluator/TEXT-001","tests":["test_hidden_normalize.py"]},
+  "hidden_evaluator_assets":"benchmark/evaluator/TEXT-001","resource_limits":{"timeout_seconds":120,"cpu":1.0,"memory_mb":512,"pids":128}
+}

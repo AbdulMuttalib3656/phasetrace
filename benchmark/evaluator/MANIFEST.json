@@ -1,0 +1,15 @@
+{
+  "manifest_version": "1.0.0",
+  "assets": {
+    "benchmark/evaluator/API-001/test_hidden_api_helper.py": "a9724f481da145f53bcde37135e9aebaf264815582d88339c8c8a86ef1d1f1e6",
+    "benchmark/evaluator/API-002/test_hidden_response.py": "7ec65d47a4b66646466fcdc0e4a314c13cd7b5f91a256bc2773e930649865306",
+    "benchmark/evaluator/DATA-001/test_hidden_transform.py": "f5f46bf4c73185122316ca96c9a8bf17fd1eb9f796a650e138a33cda8ecf8401",
+    "benchmark/evaluator/DATA-002/test_hidden_aggregate.py": "e18a413ca537ab08cc58ecff81ad2c0d02f4a2f3692314934dfb94dc914c132c",
+    "benchmark/evaluator/PYFIX-001/test_hidden_solution.py": "2c0d158a4004cf85ce2e62dfd2d51614f6585bb96cc096d9496dd688d8e171ca",
+    "benchmark/evaluator/PYFIX-002/test_hidden_pipeline.py": "3c6251e234cd866c883da6c5eb54edb606c161652e31c33e8f923b0330d4fd2f",
+    "benchmark/evaluator/PYFIX-003/test_hidden_validator.py": "7e4a44c378251d1f7db9c46a388081ba080dff30bdeb19e8bc8774f7ee634c85",
+    "benchmark/evaluator/PYFIX-004/test_hidden_parser.py": "10114f4ba836d53033e070ed10329e5f21700c5fd90453c9c6581c1e22447ac0",
+    "benchmark/evaluator/TEXT-001/test_hidden_normalize.py": "7b566c317dbc6ef907d4abe33c774e1ee6d135f4d3a87defb44815c82b4f52f8",
+    "benchmark/evaluator/CONFIG-001/test_hidden_config_loader.py": "d252bd47c39fc7a60191bd7c0d28f9bf5e5247912715a960752625662c9701ac"
+  }
+}

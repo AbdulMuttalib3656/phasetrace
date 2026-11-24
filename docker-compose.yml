@@ -1,0 +1,11 @@
+services:
+  phasetrace:
+    build: .
+    ports: ["8000:8000"]
+    env_file: .env
+    read_only: false
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: 1.0

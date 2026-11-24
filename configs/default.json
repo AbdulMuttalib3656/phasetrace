@@ -1,0 +1,29 @@
+{
+  "benchmark_version": "1.0.0",
+  "lifecycle_version": "1.0.0",
+  "abnormal_event_version": "1.0.0",
+  "target_definition_version": "3.1.0",
+  "feature_version": "2.3.0",
+  "model_version": "1.0.0",
+  "tasks": [
+    "API-001",
+    "API-002",
+    "CONFIG-001",
+    "DATA-001",
+    "DATA-002",
+    "PYFIX-001",
+    "PYFIX-002",
+    "PYFIX-003",
+    "PYFIX-004",
+    "TEXT-001"
+  ],
+  "max_steps": 40,
+  "recovery_horizon_steps": 12,
+  "prediction_offsets": [
+    1,
+    3,
+    5
+  ],
+  "software_version": "0.2.0",
+  "dataset_version": "1.0.0"
+}

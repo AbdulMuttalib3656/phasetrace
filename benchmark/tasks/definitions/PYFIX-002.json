@@ -1,0 +1,40 @@
+{
+  "task_id": "PYFIX-002",
+  "task_family": "coding_debugging",
+  "difficulty": "medium",
+  "description": "Diagnose and repair a data-processing function with an off-by-one defect.",
+  "allowed_tools": [
+    "list_files",
+    "read_file",
+    "write_file",
+    "run_tests"
+  ],
+  "success_criteria": [
+    "all tests pass"
+  ],
+  "evaluation_method": "pytest",
+  "timeout_seconds": 60,
+  "expected_artifacts": [
+    "pipeline.py"
+  ],
+  "version": "1.0.0",
+  "visible_artifacts": [
+    "pipeline.py"
+  ],
+  "evaluator_spec": {
+    "type": "immutable_hidden_pytest",
+    "assets_dir": "benchmark/evaluator/PYFIX-002",
+    "tests": [
+      "test_hidden_pipeline.py"
+    ]
+  },
+  "hidden_evaluator_assets": "benchmark/evaluator/PYFIX-002",
+  "resource_limits": {
+    "timeout_seconds": 60,
+    "cpu": 1.0,
+    "memory_mb": 512,
+    "pids": 128
+  },
+  "task_version": "1.0.0",
+  "benchmark_version": "1.0.0"
+}

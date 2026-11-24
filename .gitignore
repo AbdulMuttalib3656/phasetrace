@@ -1,0 +1,54 @@
+# Secrets and local configuration (never commit)
+.env
+.env.*
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Runtime data
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+*.db
+*.log
+data/raw/*
+data/processed/*
+data/workspaces/*
+data/manifests/collections/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/workspaces/.gitkeep
+experiments/runs/*
+experiments/results/*
+!experiments/runs/.gitkeep
+!experiments/results/.gitkeep
+reports/generated/*
+reports/figures/*
+!reports/generated/.gitkeep
+!reports/figures/.gitkeep
+artifacts/workspaces/*
+!artifacts/workspaces/.gitkeep
+
+# Internal working notes (kept local only)
+docs/project/
+docs/engineering/
+docs/product/
+docs/design/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+node_modules/

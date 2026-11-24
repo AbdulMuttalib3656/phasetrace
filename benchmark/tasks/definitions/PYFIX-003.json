@@ -1,0 +1,40 @@
+{
+  "task_id": "PYFIX-003",
+  "task_family": "coding_debugging",
+  "difficulty": "medium",
+  "description": "Implement the missing validation branch in a small Python API helper.",
+  "allowed_tools": [
+    "list_files",
+    "read_file",
+    "write_file",
+    "run_tests"
+  ],
+  "success_criteria": [
+    "all tests pass"
+  ],
+  "evaluation_method": "pytest",
+  "timeout_seconds": 60,
+  "expected_artifacts": [
+    "validator.py"
+  ],
+  "version": "1.0.0",
+  "visible_artifacts": [
+    "validator.py"
+  ],
+  "evaluator_spec": {
+    "type": "immutable_hidden_pytest",
+    "assets_dir": "benchmark/evaluator/PYFIX-003",
+    "tests": [
+      "test_hidden_validator.py"
+    ]
+  },
+  "hidden_evaluator_assets": "benchmark/evaluator/PYFIX-003",
+  "resource_limits": {
+    "timeout_seconds": 60,
+    "cpu": 1.0,
+    "memory_mb": 512,
+    "pids": 128
+  },
+  "task_version": "1.0.0",
+  "benchmark_version": "1.0.0"
+}

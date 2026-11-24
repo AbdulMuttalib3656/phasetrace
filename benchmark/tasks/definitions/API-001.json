@@ -1,0 +1,40 @@
+{
+  "task_id": "API-001",
+  "task_family": "multi_step_engineering",
+  "difficulty": "hard",
+  "description": "Repair an API helper, add the missing edge-case behavior, and verify the test suite.",
+  "allowed_tools": [
+    "list_files",
+    "read_file",
+    "write_file",
+    "run_tests"
+  ],
+  "success_criteria": [
+    "all tests pass"
+  ],
+  "evaluation_method": "pytest",
+  "timeout_seconds": 60,
+  "expected_artifacts": [
+    "api_helper.py"
+  ],
+  "version": "1.0.0",
+  "visible_artifacts": [
+    "api_helper.py"
+  ],
+  "evaluator_spec": {
+    "type": "immutable_hidden_pytest",
+    "assets_dir": "benchmark/evaluator/API-001",
+    "tests": [
+      "test_hidden_api_helper.py"
+    ]
+  },
+  "hidden_evaluator_assets": "benchmark/evaluator/API-001",
+  "resource_limits": {
+    "timeout_seconds": 60,
+    "cpu": 1.0,
+    "memory_mb": 512,
+    "pids": 128
+  },
+  "task_version": "1.0.0",
+  "benchmark_version": "1.0.0"
+}

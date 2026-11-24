@@ -26,7 +26,7 @@ def _real_metadata(**overrides):
         "recovery_horizon_steps": 12,
         "prediction_offsets": [1, 3, 5],
         "abnormal_event_version": "1.0.0",
-        "lifecycle_version": "1.0.0",
+        "lifecycle_version": "1.1.0",
         "provider": "GroqProvider",
         "provider_model": "llama-3.3-70b-versatile",
     }

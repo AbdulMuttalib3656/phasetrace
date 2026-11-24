@@ -1,6 +1,6 @@
 {
   "benchmark_version": "1.0.0",
-  "lifecycle_version": "1.0.0",
+  "lifecycle_version": "1.1.0",
   "abnormal_event_version": "1.0.0",
   "target_definition_version": "3.1.0",
   "feature_version": "2.3.0",

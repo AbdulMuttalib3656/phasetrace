@@ -1,59 +1,162 @@
+"""Workspace executors: where agent tools and evaluations physically run."""
+
 from __future__ import annotations
 
 import base64
 import json
+import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
-from .tools import execute_tool
+from .config import ROOT
+from .tools import ALLOWED, execute_tool, pytest_command, run_sandboxed, validate_command
+
+TASK_IMAGE = "phasetrace-task:1.0"
+TASK_DOCKERFILE = ROOT / "docker" / "Dockerfile.task"
 
 
 class WorkspaceExecutor:
-    def execute(self, root: Path, name: str, args: dict, timeout: int):
+    image: str | None = None
+
+    def prepare(self) -> None:
+        """Make the executor ready (e.g. build images). Called once per mission."""
+
+    def execute(self, root: Path, name: str, args: dict, timeout: int) -> dict:
+        raise NotImplementedError
+
+    def run_evaluation(self, eval_root: Path, hidden_root: Path, timeout: int) -> dict:
         raise NotImplementedError
 
     @property
-    def is_isolated(self):
+    def is_isolated(self) -> bool:
         return False
 
 
 class LocalWorkspaceExecutor(WorkspaceExecutor):
+    """Runs tools on the host in a scrubbed subprocess (development / reference runs)."""
+
     def execute(self, root, name, args, timeout):
         return execute_tool(root, name, args, timeout)
 
+    def run_evaluation(self, eval_root, hidden_root, timeout):
+        cmd = pytest_command("--rootdir", str(hidden_root), str(hidden_root))
+        return run_sandboxed(cmd, eval_root, timeout)
+
+
+# Script executed inside the task container for each tool call.
+_CONTAINER_TOOL_SCRIPT = r"""
+import base64, json, os, subprocess, sys
+p = json.loads(base64.b64decode(sys.argv[1]))
+name, a, root = p["name"], p["args"], "/workspace"
+def safe(rel):
+    q = os.path.realpath(os.path.join(root, rel))
+    if not (q == root or q.startswith(root + os.sep)):
+        raise PermissionError("path escapes workspace")
+    return q
+try:
+    if name == "list_files":
+        files = sorted(os.path.relpath(os.path.join(d, f), root)
+                       for d, dirs, fs in os.walk(root) if "__pycache__" not in d for f in fs)
+        result = {"files": files[:200], "returncode": 0}
+    elif name == "read_file":
+        result = {"content": open(safe(a["path"]), encoding="utf-8").read()[:20000], "returncode": 0}
+    elif name == "write_file":
+        q = safe(a["path"]); os.makedirs(os.path.dirname(q), exist_ok=True)
+        open(q, "w", encoding="utf-8").write(a.get("content", ""))
+        result = {"written": a["path"], "returncode": 0}
+    else:
+        argv = p["argv"]
+        cp = subprocess.run(argv, cwd=root, capture_output=True, text=True, timeout=int(p["timeout"]))
+        result = {"returncode": cp.returncode, "stdout": cp.stdout[-12000:], "stderr": cp.stderr[-12000:]}
+except subprocess.TimeoutExpired:
+    result = {"returncode": 124, "stderr": "timed out", "timeout": True}
+except Exception as e:
+    result = {"returncode": 1, "error": type(e).__name__ + ": " + str(e)}
+print(json.dumps(result))
+"""
+
+_image_lock = threading.Lock()
+
+
+def docker_available() -> bool:
+    if shutil.which("docker") is None:
+        return False
+    try:
+        return subprocess.run(["docker", "info"], capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def ensure_task_image(image: str = TASK_IMAGE) -> None:
+    """Build the sandbox image on first use if it is not present locally."""
+    with _image_lock:
+        present = subprocess.run(["docker", "image", "inspect", image], capture_output=True)
+        if present.returncode == 0:
+            return
+        build = subprocess.run(
+            [
+                "docker",
+                "build",
+                "-t",
+                image,
+                "-f",
+                str(TASK_DOCKERFILE),
+                str(TASK_DOCKERFILE.parent),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+        if build.returncode != 0:
+            raise RuntimeError(f"failed to build sandbox image {image}: {build.stderr[-2000:]}")
+
 
 class DockerWorkspaceExecutor(WorkspaceExecutor):
-    """Execute every agent tool inside a disposable container; the host only owns the mounted workspace."""
+    """Executes every agent tool inside a disposable, network-less container."""
 
-    image = "phasetrace-task:1.0"
+    image = TASK_IMAGE
+    _SANDBOX_FLAGS = [
+        "--rm",
+        "--network",
+        "none",
+        "--cpus",
+        "1.0",
+        "--memory",
+        "512m",
+        "--pids-limit",
+        "128",
+        "--read-only",
+        "--tmpfs",
+        "/tmp:size=64m",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "-e",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "-e",
+        "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1",
+    ]
 
-    def _run(self, root: Path, script: str, payload: dict, timeout: int):
-        start = time.perf_counter()
-        data = base64.b64encode(json.dumps(payload).encode()).decode()
+    def prepare(self) -> None:
+        if not docker_available():
+            raise RuntimeError("Docker is not available; start Docker or use the local executor")
+        ensure_task_image(self.image)
+
+    def _docker(self, mounts: list[str], command: list[str], timeout: int) -> dict:
+        started = time.perf_counter()
         cp = subprocess.run(
             [
                 "docker",
                 "run",
-                "--rm",
-                "--network",
-                "none",
-                "--cpus",
-                "1.0",
-                "--memory",
-                "512m",
-                "--pids-limit",
-                "128",
-                "--read-only",
-                "-v",
-                f"{root.resolve()}:/workspace:rw",
+                *self._SANDBOX_FLAGS,
+                *mounts,
                 "-w",
                 "/workspace",
                 self.image,
-                "python",
-                "-c",
-                script,
-                data,
+                *command,
             ],
             capture_output=True,
             text=True,
@@ -65,78 +168,49 @@ class DockerWorkspaceExecutor(WorkspaceExecutor):
         except json.JSONDecodeError:
             result = {"returncode": cp.returncode, "stdout": out, "stderr": cp.stderr[-12000:]}
         result.setdefault("returncode", cp.returncode)
-        result["latency_ms"] = (time.perf_counter() - start) * 1000
+        result["latency_ms"] = (time.perf_counter() - started) * 1000
         return result
 
-    def execute(self, root: Path, name: str, args: dict, timeout: int):
-        if name not in {"list_files", "read_file", "write_file", "run_tests", "run_command"}:
+    def execute(self, root: Path, name: str, args: dict, timeout: int) -> dict:
+        if name not in ALLOWED:
             raise ValueError(f"tool not allowed: {name}")
-        script = r"""import base64,json,os,subprocess,sys
-p=json.loads(base64.b64decode(sys.argv[1])); name=p['name']; a=p['args']; root='/workspace'
-def safe(rel):
-    q=os.path.realpath(os.path.join(root,rel));
-    if not (q==root or q.startswith(root+os.sep)): raise PermissionError('path escapes workspace')
-    return q
-try:
-    if name=='list_files': result={'files':[os.path.relpath(os.path.join(dp,f),root) for dp,_,fs in os.walk(root) for f in fs][:200], 'returncode':0}
-    elif name=='read_file': result={'content':open(safe(a['path']),encoding='utf-8').read()[:20000], 'returncode':0}
-    elif name=='write_file':
-        q=safe(a['path']); os.makedirs(os.path.dirname(q),exist_ok=True); open(q,'w',encoding='utf-8').write(a.get('content','')); result={'written':a['path'],'returncode':0}
-    else:
-        cmd='python -m pytest -q' if name=='run_tests' else a.get('command','')
-        first=cmd.strip().split()[0].lower() if cmd.strip() else ''
-        if first in {'rm','rmdir','del','format','shutdown','reboot','mkfs','diskpart','sudo','curl','wget','powershell','cmd'} or '..' in cmd: raise PermissionError('command rejected by benchmark policy')
-        cp=subprocess.run(cmd,shell=True,cwd=root,capture_output=True,text=True,timeout=int(p.get('timeout',20))); result={'returncode':cp.returncode,'stdout':cp.stdout[-12000:],'stderr':cp.stderr[-12000:]}
-except Exception as e: result={'returncode':1,'error':type(e).__name__+': '+str(e)}
-print(json.dumps(result))"""
-        return self._run(
-            root, script, {"name": name, "args": args, "timeout": timeout}, timeout + 5
-        )
+        payload = {"name": name, "args": args or {}, "timeout": timeout}
+        if name == "run_tests":
+            payload["argv"] = ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+        elif name == "run_command":
+            argv = validate_command(str((args or {}).get("command", "")).strip())
+            payload["argv"] = (
+                ["python", *argv[1:]] if argv[0].endswith(("python", "python.exe")) else argv
+            )
+        encoded = base64.b64encode(json.dumps(payload).encode()).decode()
+        mount = ["-v", f"{root.resolve()}:/workspace:rw"]
+        return self._docker(mount, ["python", "-c", _CONTAINER_TOOL_SCRIPT, encoded], timeout + 10)
 
-    def evaluate_immutable(self, root: Path, evaluator_root: Path, timeout: int):
-        cp = subprocess.run(
-            [
-                "docker",
-                "run",
-                "--rm",
-                "--network",
-                "none",
-                "--cpus",
-                "1.0",
-                "--memory",
-                "512m",
-                "--pids-limit",
-                "128",
-                "--read-only",
-                "--mount",
-                f"type=bind,source={root.resolve()},target=/workspace,rw",
-                "--mount",
-                f"type=bind,source={evaluator_root.resolve()},target=/evaluator,readonly",
-                "-e",
-                "PYTHONPATH=/workspace",
-                "-w",
-                "/workspace",
-                self.image,
-                "python",
-                "-m",
-                "pytest",
-                "-q",
-                "/evaluator",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=timeout + 5,
-        )
-        return {
-            "returncode": cp.returncode,
-            "stdout": cp.stdout[-12000:],
-            "stderr": cp.stderr[-12000:],
-        }
+    def run_evaluation(self, eval_root: Path, hidden_root: Path, timeout: int) -> dict:
+        mounts = [
+            "--mount",
+            f"type=bind,source={eval_root.resolve()},target=/workspace,readonly",
+            "--mount",
+            f"type=bind,source={hidden_root.resolve()},target=/evaluator,readonly",
+            "-e",
+            "PYTHONPATH=/workspace",
+        ]
+        command = ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "/evaluator"]
+        try:
+            return self._docker(mounts, command, timeout + 10)
+        except subprocess.TimeoutExpired:
+            return {"returncode": 124, "stderr": "timed out", "timeout": True}
+
+    # Backwards-compatible name used by older call sites.
+    def evaluate_immutable(self, root: Path, evaluator_root: Path, timeout: int) -> dict:
+        return self.run_evaluation(root, evaluator_root, timeout)
 
     @property
-    def is_isolated(self):
+    def is_isolated(self) -> bool:
         return True
 
 
-def get_executor(name="local"):
-    return DockerWorkspaceExecutor() if name.lower() == "docker" else LocalWorkspaceExecutor()
+def get_executor(name: str = "local") -> WorkspaceExecutor:
+    if name.lower() == "docker":
+        return DockerWorkspaceExecutor()
+    return LocalWorkspaceExecutor()

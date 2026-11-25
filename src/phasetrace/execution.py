@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import threading
 import time
+import uuid
 from pathlib import Path
 
 from .config import ROOT
@@ -151,23 +152,25 @@ class DockerWorkspaceExecutor(WorkspaceExecutor):
 
     def _docker(self, mounts: list[str], command: list[str], timeout: int) -> dict:
         started = time.perf_counter()
-        cp = subprocess.run(
-            [
-                "docker",
-                "run",
-                *self._SANDBOX_FLAGS,
-                *mounts,
-                "-w",
-                "/workspace",
-                self.image,
-                *command,
-            ],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-        )
+        name = f"phasetrace-{uuid.uuid4().hex[:12]}"
+        try:
+            cp = subprocess.run(
+                ["docker", "run", "--name", name, *self._SANDBOX_FLAGS, *mounts,
+                 "-w", "/workspace", self.image, *command],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            # Never leave a runaway sandbox behind; a hung daemon must not hang the mission.
+            try:
+                subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=30)
+            except subprocess.TimeoutExpired:
+                pass
+            return {"returncode": 124, "stdout": "", "stderr": "sandbox timed out", "timeout": True,
+                    "latency_ms": (time.perf_counter() - started) * 1000}
         out = cp.stdout[-20000:]
         try:
             result = json.loads(out)

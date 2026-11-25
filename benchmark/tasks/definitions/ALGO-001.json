@@ -1,0 +1,40 @@
+{
+  "task_id": "ALGO-001",
+  "task_family": "coding_debugging",
+  "difficulty": "medium",
+  "description": "binary_search(values, target) must return the index of target in a sorted list or -1. The current implementation can loop forever; fix it and run the tests.",
+  "allowed_tools": [
+    "list_files",
+    "read_file",
+    "write_file",
+    "run_tests"
+  ],
+  "success_criteria": [
+    "all pytest tests pass"
+  ],
+  "evaluation_method": "pytest",
+  "timeout_seconds": 20,
+  "expected_artifacts": [
+    "search.py"
+  ],
+  "version": "1.0.0",
+  "visible_artifacts": [
+    "search.py"
+  ],
+  "evaluator_spec": {
+    "type": "immutable_hidden_pytest",
+    "assets_dir": "benchmark/evaluator/ALGO-001",
+    "tests": [
+      "test_hidden_search.py"
+    ]
+  },
+  "hidden_evaluator_assets": "benchmark/evaluator/ALGO-001",
+  "resource_limits": {
+    "timeout_seconds": 20,
+    "cpu": 1.0,
+    "memory_mb": 512,
+    "pids": 128
+  },
+  "task_version": "1.0.0",
+  "benchmark_version": "1.0.0"
+}

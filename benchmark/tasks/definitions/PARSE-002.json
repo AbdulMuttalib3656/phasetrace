@@ -1,0 +1,40 @@
+{
+  "task_id": "PARSE-002",
+  "task_family": "data_processing",
+  "difficulty": "medium",
+  "description": "parse_duration('1h30m15s') must return total seconds; any subset of h/m/s units in that order is valid and invalid input raises ValueError. Repair the parser and run the tests.",
+  "allowed_tools": [
+    "list_files",
+    "read_file",
+    "write_file",
+    "run_tests"
+  ],
+  "success_criteria": [
+    "all pytest tests pass"
+  ],
+  "evaluation_method": "pytest",
+  "timeout_seconds": 60,
+  "expected_artifacts": [
+    "duration.py"
+  ],
+  "version": "1.0.0",
+  "visible_artifacts": [
+    "duration.py"
+  ],
+  "evaluator_spec": {
+    "type": "immutable_hidden_pytest",
+    "assets_dir": "benchmark/evaluator/PARSE-002",
+    "tests": [
+      "test_hidden_duration.py"
+    ]
+  },
+  "hidden_evaluator_assets": "benchmark/evaluator/PARSE-002",
+  "resource_limits": {
+    "timeout_seconds": 60,
+    "cpu": 1.0,
+    "memory_mb": 512,
+    "pids": 128
+  },
+  "task_version": "1.0.0",
+  "benchmark_version": "1.0.0"
+}

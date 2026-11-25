@@ -1,0 +1,40 @@
+{
+  "task_id": "STATE-001",
+  "task_family": "coding_debugging",
+  "difficulty": "medium",
+  "description": "LRUCache(capacity) must evict the least recently *used* key; reading a key with get() counts as a use. Repair the cache and run the tests.",
+  "allowed_tools": [
+    "list_files",
+    "read_file",
+    "write_file",
+    "run_tests"
+  ],
+  "success_criteria": [
+    "all pytest tests pass"
+  ],
+  "evaluation_method": "pytest",
+  "timeout_seconds": 60,
+  "expected_artifacts": [
+    "cache.py"
+  ],
+  "version": "1.0.0",
+  "visible_artifacts": [
+    "cache.py"
+  ],
+  "evaluator_spec": {
+    "type": "immutable_hidden_pytest",
+    "assets_dir": "benchmark/evaluator/STATE-001",
+    "tests": [
+      "test_hidden_cache.py"
+    ]
+  },
+  "hidden_evaluator_assets": "benchmark/evaluator/STATE-001",
+  "resource_limits": {
+    "timeout_seconds": 60,
+    "cpu": 1.0,
+    "memory_mb": 512,
+    "pids": 128
+  },
+  "task_version": "1.0.0",
+  "benchmark_version": "1.0.0"
+}

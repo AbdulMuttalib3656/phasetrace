@@ -68,7 +68,9 @@ try:
         result = {"written": a["path"], "returncode": 0}
     else:
         argv = p["argv"]
-        cp = subprocess.run(argv, cwd=root, capture_output=True, text=True, timeout=int(p["timeout"]))
+        cp = subprocess.run(argv, cwd=root, capture_output=True, text=True,
+            encoding="utf-8",
+            errors="replace", timeout=int(p["timeout"]))
         result = {"returncode": cp.returncode, "stdout": cp.stdout[-12000:], "stderr": cp.stderr[-12000:]}
 except subprocess.TimeoutExpired:
     result = {"returncode": 124, "stderr": "timed out", "timeout": True}
@@ -84,7 +86,7 @@ def docker_available() -> bool:
     if shutil.which("docker") is None:
         return False
     try:
-        return subprocess.run(["docker", "info"], capture_output=True, timeout=10).returncode == 0
+        return subprocess.run(["docker", "info"], capture_output=True, timeout=20).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -107,6 +109,8 @@ def ensure_task_image(image: str = TASK_IMAGE) -> None:
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=600,
         )
         if build.returncode != 0:
@@ -160,6 +164,8 @@ class DockerWorkspaceExecutor(WorkspaceExecutor):
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
         )
         out = cp.stdout[-20000:]

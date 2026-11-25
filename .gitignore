@@ -25,6 +25,7 @@ htmlcov/
 data/raw/*
 data/processed/*
 data/workspaces/*
+data/evaluations/
 data/manifests/collections/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep

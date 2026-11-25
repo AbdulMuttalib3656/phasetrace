@@ -15,7 +15,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from .config import ROOT
+from .config import ROOT, settings
 from .execution import LocalWorkspaceExecutor, WorkspaceExecutor
 from .schemas import EvaluationResult, TaskSpec, TrajectoryEvent
 from .tools import parse_pytest_counts
@@ -82,7 +82,11 @@ class IndependentEvaluator:
 
     def _run_pytest(self, task: TaskSpec, workspace: Path) -> dict:
         assets = self._assets(task)
-        with tempfile.TemporaryDirectory(prefix="phasetrace-eval-") as td:
+        # Evaluation folders live under the data directory so a containerised server can
+        # bind-mount them into sibling sandbox containers through the host Docker daemon.
+        scratch = settings.data_dir / "evaluations"
+        scratch.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="eval-", dir=scratch) as td:
             eval_root = Path(td) / "evaluation_workspace"
             eval_root.mkdir()
             self._copy_allowlisted(task, workspace, eval_root)

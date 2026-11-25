@@ -418,13 +418,15 @@ class MissionService:
             log.exception("mission %s failed", mission_id)
             error = f"{type(exc).__name__}: {exc}"[:1000]
         finally:
+            # Clean up before publishing the terminal status so observers never see a
+            # finished mission whose workspace still exists.
+            if not settings.preserve_workspaces:
+                shutil.rmtree(workspace, ignore_errors=True)
             config = self.store.mission_config(mission_id)
             if error:
                 config["error"] = error
             self.store.update_mission(mission_id, status=final_status, config=config)
             self.store.finish_run(mission_id, final_status)
-            if not settings.preserve_workspaces:
-                shutil.rmtree(workspace, ignore_errors=True)
             log.info("mission %s finished: %s", mission_id, final_status)
 
     def _finalise(self, rt: MissionRuntime, events, workspace, executor):

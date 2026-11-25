@@ -143,7 +143,8 @@ def check_configuration_consistency(store):
 
     def distinct(label, values):
         vals = sorted(
-            {json.dumps(v, sort_keys=True) if isinstance(v, (dict, list)) else v for v in values}
+            {json.dumps(v, sort_keys=True) if isinstance(v, (dict, list)) else v for v in values},
+            key=repr,  # values can mix None and str across collection versions
         )
         if len(vals) > 1:
             issues.append(f"incompatible {label}: {vals}")

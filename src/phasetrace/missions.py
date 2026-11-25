@@ -71,32 +71,48 @@ class CapacityError(RuntimeError):
     """Too many missions running (HTTP 429)."""
 
 
-_live_cache: dict[str, tuple[float, tuple[bool, str]]] = {}
+_docker_state: dict = {"ok": None, "checked": 0.0, "refreshing": False}
+_docker_lock = threading.Lock()
+DOCKER_CHECK_INTERVAL = 30
+
+
+def _refresh_docker_state() -> None:
+    try:
+        _docker_state["ok"] = docker_available()
+        _docker_state["checked"] = time.monotonic()
+    finally:
+        _docker_state["refreshing"] = False
+
+
+def _docker_ready() -> bool | None:
+    """Last known Docker availability; refreshed in the background so callers never block."""
+    with _docker_lock:
+        stale = time.monotonic() - _docker_state["checked"] > DOCKER_CHECK_INTERVAL
+        first = _docker_state["ok"] is None and not _docker_state["refreshing"]
+        if (stale or first) and not _docker_state["refreshing"]:
+            _docker_state["refreshing"] = True
+            threading.Thread(target=_refresh_docker_state, daemon=True).start()
+    return _docker_state["ok"]
 
 
 def live_status() -> tuple[bool, str]:
     """Whether LIVE (Groq) missions can run on this server, and why not if they cannot."""
-    cached = _live_cache.get("status")
-    if cached and time.monotonic() - cached[0] < 30:
-        return cached[1]
     if not settings.groq_api_key:
-        status = (False, "GROQ_API_KEY is not configured on the server.")
-    elif settings.executor.lower() == "docker":
-        status = (
-            (True, "ready (Docker sandbox)")
-            if docker_available()
-            else (False, "PHASETRACE_EXECUTOR=docker but the Docker daemon is not reachable.")
-        )
-    elif settings.allow_local_live:
-        status = (True, "ready (local subprocess sandbox - development only)")
-    else:
-        status = (
-            False,
-            "Live missions run model-written code, so they require PHASETRACE_EXECUTOR=docker "
-            "(or PHASETRACE_ALLOW_LOCAL_LIVE=1 for local development).",
-        )
-    _live_cache["status"] = (time.monotonic(), status)
-    return status
+        return False, "GROQ_API_KEY is not configured on the server."
+    if settings.executor.lower() == "docker":
+        ready = _docker_ready()
+        if ready is None:
+            return False, "Checking the Docker sandbox; retry in a few seconds."
+        if ready:
+            return True, "ready (Docker sandbox)"
+        return False, "PHASETRACE_EXECUTOR=docker but the Docker daemon is not reachable."
+    if settings.allow_local_live:
+        return True, "ready (local subprocess sandbox - development only)"
+    return (
+        False,
+        "Live missions run model-written code, so they require PHASETRACE_EXECUTOR=docker "
+        "(or PHASETRACE_ALLOW_LOCAL_LIVE=1 for local development).",
+    )
 
 
 @dataclass
@@ -114,6 +130,7 @@ class MissionRuntime:
     user_response: str | None = None
     pending_guidance: list[str] = field(default_factory=list)
     last_assessment_step: int | None = None
+    first_abnormal_step: int | None = None
 
     @property
     def alive(self) -> bool:
@@ -144,12 +161,16 @@ class MissionHooks(AgentHooks):
         if last is not None and event.step_index - last < REASSESS_GAP_STEPS:
             return None
         rt.last_assessment_step = event.step_index
+        if rt.first_abnormal_step is None:
+            rt.first_abnormal_step = event.step_index
         prediction_step = event.step_index + 1
+        # Anchor every reassessment on the episode's first abnormal event (as the research
+        # targets and the adapter do) so post-event evidence accumulates across failures.
         assessment = assess(
             runner.events,
             mission_id=rt.mission_id,
             task_id=rt.task.task_id,
-            abnormal_step=event.step_index,
+            abnormal_step=rt.first_abnormal_step,
             prediction_step=prediction_step,
             threshold=rt.threshold,
         )

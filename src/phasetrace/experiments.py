@@ -130,8 +130,13 @@ def _feature_metadata(ep, run, baseline_meta):
 
 
 def build_rows(store, persist=True, eligible_only=False):
+    # Research experiments use real executions only; product DEMO/MOCK runs share the database.
+    where = " WHERE b.data_provenance='REAL_GROQ'" if eligible_only else ""
     eps = store.query(
-        "SELECT e.*, b.data_provenance,b.provider,b.provider_model,b.benchmark_version FROM episodes e JOIN benchmark_runs b ON e.mission_id=b.mission_id ORDER BY e.mission_id,e.prediction_step"
+        "SELECT e.*, b.data_provenance,b.provider,b.provider_model,b.benchmark_version"
+        " FROM episodes e JOIN benchmark_runs b ON e.mission_id=b.mission_id"
+        + where
+        + " ORDER BY e.mission_id,e.prediction_step"
     )
     rows = []
     for e in eps:
@@ -205,14 +210,8 @@ def _recompute_training_baselines(rows, train_idx, store):
 
 
 def _check_research_ready(rows, store=None):
-    if store is not None:
-        runs = store.query("SELECT DISTINCT data_provenance FROM benchmark_runs")
-        if any(r["data_provenance"] != "REAL_GROQ" for r in runs):
-            raise RuntimeError(
-                "Research result unavailable: final experiments accept REAL_GROQ episodes only; mock/synthetic/demo contamination detected."
-            )
     if not rows:
-        raise RuntimeError("Research result unavailable: no labeled episodes exist.")
+        raise RuntimeError("Research result unavailable: no labeled REAL_GROQ episodes exist.")
     if any(r["data_provenance"] != "REAL_GROQ" for r in rows):
         raise RuntimeError(
             "Research result unavailable: final experiments accept REAL_GROQ episodes only; mock/synthetic/demo contamination detected."

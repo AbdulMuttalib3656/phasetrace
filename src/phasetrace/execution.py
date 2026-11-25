@@ -155,8 +155,18 @@ class DockerWorkspaceExecutor(WorkspaceExecutor):
         name = f"phasetrace-{uuid.uuid4().hex[:12]}"
         try:
             cp = subprocess.run(
-                ["docker", "run", "--name", name, *self._SANDBOX_FLAGS, *mounts,
-                 "-w", "/workspace", self.image, *command],
+                [
+                    "docker",
+                    "run",
+                    "--name",
+                    name,
+                    *self._SANDBOX_FLAGS,
+                    *mounts,
+                    "-w",
+                    "/workspace",
+                    self.image,
+                    *command,
+                ],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -169,8 +179,13 @@ class DockerWorkspaceExecutor(WorkspaceExecutor):
                 subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=30)
             except subprocess.TimeoutExpired:
                 pass
-            return {"returncode": 124, "stdout": "", "stderr": "sandbox timed out", "timeout": True,
-                    "latency_ms": (time.perf_counter() - started) * 1000}
+            return {
+                "returncode": 124,
+                "stdout": "",
+                "stderr": "sandbox timed out",
+                "timeout": True,
+                "latency_ms": (time.perf_counter() - started) * 1000,
+            }
         out = cp.stdout[-20000:]
         try:
             result = json.loads(out)

@@ -89,7 +89,9 @@ class Settings:
 
     # Benchmark collection
     max_runs: int = field(default_factory=lambda: _env_int("PHASETRACE_MAX_RUNS", 100))
-    provider_retries: int = field(default_factory=lambda: _env_int("PHASETRACE_PROVIDER_RETRIES", 6))
+    provider_retries: int = field(
+        default_factory=lambda: _env_int("PHASETRACE_PROVIDER_RETRIES", 6)
+    )
     concurrency: int = field(default_factory=lambda: _env_int("PHASETRACE_CONCURRENCY", 1))
     seed: int = field(default_factory=lambda: _env_int("PHASETRACE_SEED", 42))
     bootstrap_iterations: int = field(

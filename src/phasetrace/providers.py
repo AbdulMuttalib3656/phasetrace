@@ -84,7 +84,9 @@ def tool_definitions(allowed: list[str]) -> list[dict]:
 class GroqProvider(LLMProvider):
     """Groq chat completions using native function calling (one tool call per turn)."""
 
-    def __init__(self, api_key: str | None = None, model: str | None = None, retries: int | None = None):
+    def __init__(
+        self, api_key: str | None = None, model: str | None = None, retries: int | None = None
+    ):
         self.api_key = api_key or settings.groq_api_key
         self.model = model or settings.groq_model
         self.retries = retries if retries is not None else max(1, settings.provider_retries)

@@ -270,10 +270,16 @@ function predictorLabel(modelId) {
   return id.includes('HEURISTIC') ? `${id} (HEURISTIC — NOT A TRAINED ML MODEL)` : id;
 }
 
-function renderPrediction(p) {
+const ABNORMAL_TYPES = new Set(['test_failure', 'tool_error', 'verification_failure', 'invalid_action', 'unexpected_environment']);
+const hadAbnormal = (d) => (d?.events || []).some((e) => ABNORMAL_TYPES.has(e.event_type));
+
+function renderPrediction(p, d) {
   if (!p) {
-    $('#prediction').textContent = 'No eligible prediction has been recorded for this mission.';
-    $('#signals').innerHTML = '<div class="empty">Insufficient prediction evidence.</div>';
+    const clean = d && TERMINAL.has(d.mission?.status) && !hadAbnormal(d);
+    $('#prediction').textContent = clean
+      ? 'No abnormal event occurred, so no reliability assessment was needed.'
+      : 'No assessment yet. One is made as soon as an abnormal event (failing tests, tool error) is observed.';
+    $('#signals').innerHTML = '';
     return;
   }
   const raw = Number(p.probability_escalation);
@@ -320,7 +326,7 @@ function renderLive(d) {
   activity.innerHTML = renderEvents(d.events);
   if (atBottom) activity.scrollTop = activity.scrollHeight;
 
-  renderPrediction(d.runtime_predictions?.at(-1) || d.predictions?.at(-1));
+  renderPrediction(d.runtime_predictions?.at(-1) || d.predictions?.at(-1), d);
   const ints = d.interventions || [];
   if (ints.length) {
     const i = ints.at(-1);
@@ -436,12 +442,13 @@ function renderResult(d) {
   view('results');
   const p = d.runtime_predictions?.at(-1) || d.predictions?.at(-1);
   const e = d.evaluations?.[0];
+  const noAssessment = !p && e && !hadAbnormal(d);
   const relation = p && e
     ? ((String(p.predicted_outcome).toLowerCase() === 'recovery') === Boolean(e.success) ? 'Agreement by stored labels' : 'Labels differ')
-    : 'Insufficient data';
+    : noAssessment ? 'No assessment needed' : 'Insufficient data';
   $('#result-card').innerHTML = `
-    <div class="metric"><span class="kicker">PHASETRACE PREDICTION</span><strong>${p ? esc(prettyState(p.predicted_outcome)) : 'UNAVAILABLE'}</strong>
-      <small>${p && isProbability(p.probability_escalation) ? `${pct(p.probability_escalation)} escalation probability` : 'No prediction recorded'}<br>${esc(predictorLabel(p?.model_id))}</small></div>
+    <div class="metric"><span class="kicker">PHASETRACE PREDICTION</span><strong>${p ? esc(prettyState(p.predicted_outcome)) : noAssessment ? 'NOT NEEDED' : 'UNAVAILABLE'}</strong>
+      <small>${p && isProbability(p.probability_escalation) ? `${pct(p.probability_escalation)} escalation probability<br>${esc(predictorLabel(p.model_id))}` : noAssessment ? 'The agent never hit an abnormal event, so no escalation risk was assessed.' : 'No prediction recorded'}</small></div>
     <div class="metric"><span class="kicker">INDEPENDENT EVALUATION</span><strong>${esc(outcomeLabel(d))}</strong>
       <small>${e ? `${esc(e.final_status)} · hidden tests passed ${esc(e.tests_passed)}, failed ${esc(e.tests_failed)}${e.failure_reason ? `<br><span class="reason">${esc(String(e.failure_reason).slice(0, 220))}</span>` : ''}` : 'No evaluator result is recorded.'}</small></div>
     <div class="metric"><span class="kicker">COMPARISON</span><strong>${esc(relation)}</strong>

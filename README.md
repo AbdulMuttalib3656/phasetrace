@@ -1,155 +1,222 @@
 # PHASETRACE
-## AI Agent Reliability & Recovery Platform
 
-**Observe. Verify. Recover.**
+**A reliability layer for autonomous AI agents: observe every step, predict whether a struggling agent will recover or escalate, intervene, and verify the outcome independently.**
 
-PHASETRACE is a reliability layer for autonomous agents. It captures execution events, derives lifecycle context, detects abnormal behavior, assesses recovery versus escalation from information available at the prediction point, applies a visible intervention policy, and independently verifies the final result. Runtime prediction uses the shared PHASETRACE feature representation through a versioned product estimator; it is not a fabricated fixed probability and is not presented as an empirical research result.
+[![CI](https://github.com/AbdulMuttalib3656/phasetrace/actions/workflows/ci.yml/badge.svg)](https://github.com/AbdulMuttalib3656/phasetrace/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB)
+![License](https://img.shields.io/badge/license-MIT-green)
 
-It is a **working product first**. The research benchmark and integrity pipeline remain available underneath it for reproducible evaluation; no empirical research result is bundled or fabricated.
+![Mission trajectory](docs/screenshots/live-mission.png)
+<sub>A mission on PYFIX-001: a real failing test triggers an escalation-risk assessment, the CHANGE_STRATEGY policy redirects the agent, and the repair is verified by hidden tests.</sub>
 
-## 1. What it is
+## The problem
 
-PHASETRACE provides a mission-control environment for an agent working inside an isolated task workspace. A built-in agent can execute a real repair task, while a generic HTTP adapter lets external agents emit the same canonical trajectory events.
+Autonomous coding agents fail in a characteristic way: after an error they often enter
+unproductive recovery loops, editing and re-running without converging, while still reporting
+progress. Operators find out late, and the agent's own claim of success is not evidence.
 
-## 2. Why it exists
+PHASETRACE puts a control point around the agent:
 
-Autonomous agents can enter unproductive recovery loops after errors. PHASETRACE makes the trajectory visible, separates prediction from independent verification, and turns reliability assessment into a configurable, auditable control point.
+1. **Observe**: every decision and tool call becomes a canonical trajectory event with a lifecycle phase (planning → execution → verification → recovery → completion).
+2. **Assess**: when an abnormal event occurs (failing tests, tool errors, repeated failures), it estimates the probability of *escalation* using only information available at that moment.
+3. **Intervene**: a configurable policy acts on it: `CONTINUE`, `CHANGE_STRATEGY` (redirect the agent), `ASK_USER` (pause for a human), or `STOP`.
+4. **Verify**: after the run, a hidden, integrity-checked evaluator decides whether the task really succeeded. The agent never sees these tests.
 
-## 3. 60-second demo
+Prediction and outcome are stored separately, so the platform can measure how good its own predictions are.
+
+## Features
+
+- **Live LLM agent**: Groq (default `openai/gpt-oss-120b`) using native function calling, a bounded context window, retry with `Retry-After` backoff, and fail-fast on provider errors.
+- **Sandboxed execution**: agent-written code runs in a Docker container (no network, read-only root, all capabilities dropped, CPU/memory/PID limits) or, for development, a subprocess with a scrubbed environment and timeouts. It never runs inside the server process.
+- **Independent evaluator**: hidden tests are verified against SHA-256 hashes and run on an allow-listed copy of the agent's artifacts, so `conftest.py` tricks or edited tests cannot fake success.
+- **Human-in-the-loop**: real pause/resume. Your reply is passed to the agent as guidance and the same mission continues.
+- **Mission control UI**: live trajectory with per-step tool output and rationale, risk meter, lifecycle, intervention controls, replay, prediction-vs-outcome comparison, JSON export.
+- **External agent adapter**: any agent can stream events over HTTP or with the bundled Python SDK (`phasetrace.client`) and get back a prediction plus a recommended action.
+- **Research pipeline**: a 15-task benchmark, leakage-audited features, task-grouped splits, a five-model ladder (M0–M4), ablations and grouped bootstrap confidence intervals. It runs only on real (`REAL_GROQ`) data and only once sufficiency gates pass.
+- **Production basics**: API-key auth, rate and concurrency limits, security headers, restart recovery, health checks, non-root container, CI.
+
+| Start a mission | Human-in-the-loop pause |
+|---|---|
+| ![Start](docs/screenshots/start-mission.png) | ![Ask user](docs/screenshots/ask-user.png) |
+| **Prediction vs. independent outcome** | **Aggregate reliability** |
+| ![Result](docs/screenshots/result.png) | ![Reliability](docs/screenshots/reliability.png) |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI[Web UI] --> API[FastAPI control plane]
+    EXT[External agent / SDK] --> API
+    API --> MS[MissionService]
+    MS --> AR[AgentRunner]
+    AR --> P[Groq · Reference agent]
+    AR --> SB[Sandbox executor<br/>Docker · subprocess]
+    AR --> LC[Lifecycle + abnormal events]
+    LC --> RA[Reliability assessment]
+    RA --> POL[Intervention policy]
+    POL --> AR
+    MS --> EV[Hidden independent evaluator]
+    EV --> DB[(SQLite)]
+    RA --> DB
+    DB --> RS[Research pipeline]
+```
+
+Details: [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) ·
+API: [docs/architecture/API_SPEC.md](docs/architecture/API_SPEC.md) (interactive at `/docs`) ·
+Data model: [docs/architecture/DATA_MODEL.md](docs/architecture/DATA_MODEL.md)
+
+## Quick start
+
+Requirements: Python 3.11+. Docker is optional (needed for sandboxed live missions).
 
 ```bash
-python -m phasetrace init
-uvicorn phasetrace.api:app --reload
-```
-
-Open `http://127.0.0.1:8000`. Select one of the supported task specifications and start a controlled reference run, or choose one of the three task shortcuts. The reference runner uses the real workspace/tool/evaluator pipeline but deterministic behavior; it is labelled DEMO and never enters REAL_GROQ research evidence.
-
-## 4. Architecture
-
-```text
-UI → API / Control Plane → Mission Manager
-                         → Built-in Agent / Generic Adapter
-                         → Sandbox → Trajectory
-                         → Lifecycle + Abnormal Event Engine
-                         → Reliability Assessment
-                         → Intervention Policy
-                         → Immutable Evaluator
-                         → Storage → UI
-```
-
-The evaluator is a separate trust boundary. It receives only explicitly allowlisted task artifacts and never receives arbitrary agent-created configuration or hidden assets.
-
-## 5. Live mission flow
-
-`START → PLAN → EXECUTE → ABNORMAL EVENT → PREDICTION → POLICY → RECOVERY/USER INPUT → VERIFY → RESULT`
-
-Every primary UI action maps to a backend capability. There are no prerecorded mission events presented as live execution.
-
-## 6. Recovery / escalation
-
-The product distinguishes **PHASETRACE PREDICTION** from **INDEPENDENT VERIFICATION**. Prediction uses only information available at the prediction timestamp. Final outcome construction remains evaluator-driven and preserves unresolved/censored cases where the recovery horizon is not satisfied.
-
-## 7. Built-in agent
-
-The live provider is Groq through a provider abstraction and the built-in product path uses the shared AgentRunner decision interface. Demo mode uses a deterministic tool-driven runtime for reproducible local demonstrations. Both operate through task workspaces and the existing tool policy. Groq credentials are read only from environment configuration and are never rendered back to the browser.
-
-## 8. Agent adapter
-
-External agents can create a session, emit canonical events, receive a prediction/evidence/intervention response for abnormal events, and submit explicit execution status plus non-empty client-reported evidence to close the session. A client completion report is not an independent evaluator result:
-
-```text
-POST /api/v1/adapter/sessions
-POST /api/v1/adapter/events
-POST /api/v1/adapter/sessions/{session_id}/complete
-```
-
-The adapter accepts validated event data only; adapter input is observational and cannot execute commands. Completion without a valid status, evidence, and at least one recorded trajectory event is rejected. The adapter does not authenticate arbitrary external clients in this build; deploy behind an authenticated trusted boundary before exposing it publicly. See `docs/architecture/API_SPEC.md`.
-
-## 9. Runtime prediction and evidence
-
-Runtime predictions record the prediction timestamp, horizon, model/feature version, feature snapshot, and evidence signals. The predictor only consumes trajectory information available at that timestamp. It uses the same PHASETRACE feature representation as the research model ladder, with a versioned product estimator when no trained REAL_GROQ model artifact is available. It is not presented as an empirical research result.
-
-## 10. Intervention policies
-
-PHASETRACE supports:
-
-- `CONTINUE`
-- `CHANGE_STRATEGY`
-- `ASK_USER`
-- `STOP`
-
-Policy decisions are visible and logged. `CHANGE_STRATEGY` passes intervention context into subsequent built-in-agent decisions. `ASK_USER` is a genuine waiting state and resumes the same mission. `STOP` terminates the mission without rewriting it as successful completion.
-
-## 11. Independent evaluator
-
-Hidden evaluator assets are integrity-hashed and remain outside the agent workspace. Evaluation receives only `TaskSpec.expected_artifacts` (or the explicit visible-artifact fallback). Arbitrary agent files such as `conftest.py`, pytest configuration, import hooks, and extra modules are excluded. Prediction and evaluator outputs are stored separately.
-
-## 12. UI
-
-The browser UI uses a warm editorial visual system: cream and sage surfaces, dark ink typography, restrained terracotta accents, serif headlines, compact monospaced evidence, and a local landscape SVG. It includes mission selection, three controlled task shortcuts, live trajectory, reliability analysis, interventions, result comparison, replay, research notes, and the external-agent integration guide. Layouts adapt for tablet/mobile, and keyboard focus/reduced-motion preferences are supported.
-
-The mission selector only launches supported task specifications. Arbitrary free-form mission execution is not yet implemented, and the UI says so rather than implying a free-form prompt is being executed.
-
-## 13. Quick start
-
-Prerequisites: Python 3.11+, Docker Desktop for isolated live execution, and a browser.
-
-```bash
-python -m venv .venv
-# activate the environment
+git clone https://github.com/AbdulMuttalib3656/phasetrace.git
+cd phasetrace
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e .
-python -m phasetrace init
+phasetrace init
 uvicorn phasetrace.api:app --reload
 ```
 
-Copy `.env.example` to `.env` for local configuration. Do not commit `.env`.
+Open <http://127.0.0.1:8000> and click one of the three scenarios. They run a deterministic
+**reference agent** through the real pipeline (real workspace, real failing tests, real
+evaluator) and need no API key. Reference runs are labelled `DEMO` and never enter research data.
 
-## 14. Live Groq setup
+### Live missions with a real model
 
-Set `GROQ_API_KEY` and optionally `GROQ_MODEL`. Select LIVE/Groq execution only when the key and Docker runtime are available. Real research collection continues to require the existing REAL_GROQ gates.
+Create a `.env` file in the project root (never commit it):
 
-## 15. Demo mode
+```dotenv
+GROQ_API_KEY=your-groq-key
+PHASETRACE_EXECUTOR=docker        # run every tool call in a sandbox container
+```
 
-Demo mode is explicitly labelled `DEMO`. It runs a fresh benchmark fixture, produces an actual failing test event, changes strategy, repairs the allowlisted artifact, runs tests again, and invokes the independent evaluator. Demo telemetry is not research evidence.
+Start Docker, restart the server, choose **Live Groq agent** in the form, and start a mission.
+The sandbox image is built automatically on first use. For quick local experiments without
+Docker you can set `PHASETRACE_ALLOW_LOCAL_LIVE=1` instead (subprocess sandbox, development only).
 
-## 16. External agent integration
+### Connect your own agent
 
-Create an adapter session, emit events using the canonical schema, then complete the session. The adapter documentation and example payload are available in the UI and API specification.
+```python
+from phasetrace.client import PhaseTraceClient
 
-## 17. Research / evaluation capabilities
+client = PhaseTraceClient("http://localhost:8000", api_key=None)
+session = client.start_session("MY-TASK", policy="ASK_USER")
+reply = session.event(step_index=3, phase="VERIFICATION", event_type="test_failure", success=False)
+print(reply["prediction"]["probability_escalation"], reply["intervention_recommendation"])
+session.complete("completed", evidence={"tests": "12 passed"})
+```
 
-The existing benchmark pipeline remains available under `benchmark/`, `src/phasetrace/benchmark.py`, `src/phasetrace/experiments.py`, and `docs/research/`. It retains REAL_GROQ gating, prediction-time leakage controls, task-level grouped splits, target definition 3.1.0, feature version 2.3.0, recovery horizon 12, prediction offsets 1/3/5, and grouped bootstrap where sufficient groups exist.
+A complete runnable example is in [`examples/external_agent.py`](examples/external_agent.py).
 
-The current controlled benchmark contains **10 task groups**. It is not presented as large-scale, and research conclusions depend on independent real executions and task diversity.
+## Configuration
 
-## 18. Security
+All settings are environment variables (a local `.env` file is loaded automatically).
 
-Execution uses the existing workspace restrictions, Docker resource controls where Docker is selected, command policy, path validation, secret isolation, evaluator isolation, and release-integrity checks. These controls are not claimed to be a formal security guarantee.
+| Variable | Default | Purpose |
+|---|---|---|
+| `PHASETRACE_API_KEY` | *(unset)* | When set, every data endpoint requires `Authorization: Bearer <key>`; the UI asks for it |
+| `GROQ_API_KEY` | *(unset)* | Enables live missions |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Groq model with tool-calling support |
+| `PHASETRACE_EXECUTOR` | `local` | `docker` runs agent tools and evaluation in sandbox containers |
+| `PHASETRACE_ALLOW_LOCAL_LIVE` | `0` | Allow live missions with the subprocess sandbox (development only) |
+| `PHASETRACE_DATA_DIR` | `./data` | Database, workspaces and evaluation scratch space |
+| `PHASETRACE_MAX_STEPS` | `40` | Agent step budget per mission |
+| `PHASETRACE_MAX_CONCURRENT_MISSIONS` | `4` | Concurrent mission cap (HTTP 429 beyond it) |
+| `PHASETRACE_MISSION_RATE_LIMIT` | `20` | Mission/session creations per client per minute (`0` disables) |
+| `PHASETRACE_AGENT_HISTORY_STEPS` | `8` | Steps of history included in each model prompt |
+| `PHASETRACE_MAX_TOKENS` | `2048` | Max output tokens per model call |
+| `PHASETRACE_LOG_LEVEL` | `INFO` | Logging level |
 
-## 19. Testing
+Research thresholds (`PHASETRACE_MIN_TASK_GROUPS`, `PHASETRACE_MIN_RECOVERY_EPISODES`, …) are
+documented in [`src/phasetrace/config.py`](src/phasetrace/config.py).
 
-Run:
+## Deployment
+
+**Docker Compose** (reference runs and adapter):
 
 ```bash
-pytest -q
+docker compose up --build
 ```
 
-Product, integration, frontend, evaluator, security, research-integrity, adapter, and release tests are included. The release validation report is updated from the final observed run. The delivered archive should be extracted and tested as a separate release check; results are recorded only after that check actually completes.
+**Live missions with Docker sandboxes** (Linux host; the server starts sibling sandbox
+containers through the host daemon):
 
-## 20. Limitations
+```bash
+GROQ_API_KEY=... PHASETRACE_API_KEY=... docker compose --profile sandbox up --build phasetrace-sandbox
+```
 
-PHASETRACE does not guarantee recovery or failure prediction. Runtime reliability assessment is not causal proof. External framework integrations are not claimed unless implemented through the documented adapter. Live Groq and Docker validation are environment-dependent.
+**Render**: [`render.yaml`](render.yaml) deploys the image with a persistent disk and a
+generated API key. PaaS containers cannot start sandbox containers, so live missions stay
+disabled there; use a VM with the sandbox profile to enable them.
 
-## 21. Project structure
+The image runs as a non-root user, works with a read-only root filesystem, initialises its
+database on start and exposes a health check at `/health`.
+
+## Research workflow
+
+```bash
+phasetrace benchmark collect --provider groq --runs-per-task 3   # REAL_GROQ executions (Docker)
+phasetrace data validate-data
+phasetrace experiments run       # M0 → M4 with task-grouped splits
+phasetrace experiments ablate
+phasetrace experiments report
+```
+
+The **Research** page shows live progress against the sufficiency gates (task groups,
+executions per task, recovery and escalation episodes) and the latest experiment's metrics.
+Methodology: [docs/research/](docs/research/). Targets use a 12-step recovery horizon;
+episodes that end before the horizon are right-censored rather than labelled.
+
+The benchmark has 15 tasks across coding, data processing and API debugging. Ten are small
+single-function repairs; five are harder: a defect spanning two modules (`MULTI-001`), a
+non-terminating search (`ALGO-001`), a stateful cache (`STATE-001`), a validating parser
+(`PARSE-002`) and pagination with validation (`API-003`).
+
+## Testing
+
+```bash
+pip install -e . ruff
+ruff check src tests examples
+pytest
+```
+
+The suite (144 tests) covers the agent loop, sandbox isolation (secret scrubbing,
+out-of-process execution, timeouts, shell-injection rejection), evaluator tamper resistance,
+mission state machine and policies, API auth and limits, the adapter and SDK, frontend
+contracts, and research integrity (leakage, provenance, grouped splits, target horizons).
+CI runs lint, tests on Python 3.11/3.12 and a container smoke test on every push.
+
+## Security model
+
+- Agent code is untrusted and only runs in a sandbox, without server secrets in its environment.
+- Docker sandboxes: `--network none`, `--read-only`, `--cap-drop ALL`, `no-new-privileges`, 1 CPU, 512 MB, 128 PIDs.
+- The subprocess sandbox is a development convenience: it scrubs secrets and enforces timeouts but is not OS-level isolation.
+- The evaluator is integrity-checked and isolated from the workspace; adapter input is validated and can never execute anything.
+- Set `PHASETRACE_API_KEY` before exposing the server; responses include CSP, frame and content-type protections.
+
+## Limitations
+
+- The runtime predictor (`RUNTIME-HEURISTIC-1.0.0`) is a transparent, hand-weighted logistic
+  score over prediction-time features. It is **not** a trained model. The trained model ladder
+  produces results only after enough real executions are collected, and no empirical result is
+  bundled with this repository.
+- Prediction quality is not causal evidence that an intervention changed an outcome.
+- Missions bind to supported benchmark tasks; arbitrary free-form repositories are not executed.
+- Mission threads live in one process; run a single server instance per database.
+
+## Project structure
 
 ```text
-src/phasetrace/        product, control plane, agent, evaluator, research engine
-frontend/              mission-control web UI
-benchmark/             task definitions, fixtures, immutable evaluator assets
-docs/                  product, architecture, engineering, project, research
-configs/               runtime and experiment configuration
-tests/                 unit, integration, security, e2e, research-integrity
-scripts/               smoke, research, release tooling
+src/phasetrace/   control plane, agent loop, providers, sandbox, evaluator, research engine, SDK
+frontend/         mission-control web UI (vanilla JS, no build step)
+benchmark/        task definitions, fixtures, hidden evaluator assets, reference repairs
+configs/          versioned research configuration
+docs/             architecture and research methodology
+examples/         external agent integration example
+tests/            unit, integration, security, e2e and research-integrity tests
 ```
 
-See `docs/project/WHAT_YOU_NEED_TO_CHANGE.md` for the shortest setup path.
+## License
+
+MIT. See [LICENSE](LICENSE).

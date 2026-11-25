@@ -1,19 +1,19 @@
 # PHASETRACE Data Model
 
-Core product entities:
+SQLite (WAL mode). Every per-mission table is keyed by `mission_id`.
 
-- `Mission`: user-visible execution and state.
-- `MissionConfiguration`: serialized runtime policy/configuration snapshot.
-- `AgentSession`: built-in or adapter execution context.
-- `TrajectoryEvent`: canonical event with mission/session identity and provenance fields.
-- `LifecycleState`: derived lifecycle phase at an event.
-- `AbnormalEvent`: detected abnormal trajectory event.
-- `RecoveryEpisode`: prediction window and target semantics.
-- `Prediction`: prediction-time assessment, separate from outcome.
-- `Intervention`: policy action and approval state.
-- `Evaluation`: independent final verification.
-- `TaskSpec`: task, tools, artifact allowlist and evaluator definition.
-- `AdapterSession`: external-agent ingestion session.
-- `ExperimentRun`: research-only experiment metadata.
+| Table | Purpose |
+|---|---|
+| `missions` | User-visible missions and adapter sessions: task, status, mode, policy, configuration snapshot (including any error) |
+| `trajectory_events` | Canonical event stream: step index, lifecycle phase, event type, tool, success, latency, observation, rationale |
+| `runtime_predictions` | Assessments at prediction steps: probability, threshold, model/feature version, feature snapshot, evidence signals |
+| `interventions` | Policy and operator actions with status (`applied`, `pending`, `recommended`) and reason |
+| `evaluations` | Independent evaluator results with hidden-test pass/fail counts |
+| `abnormal_events` | Abnormal events detected after a run, with the matching rule |
+| `episodes` | Recovery windows: abnormal step, prediction step, horizon, target (`recovery`/`escalation`/`unresolved`), provenance |
+| `predictions` | Predictions linked to episodes (runtime or experiment) |
+| `benchmark_runs` | Execution provenance: provider, model, executor, versions, timestamps |
+| `features`, `experiments`, `metrics` | Research pipeline outputs |
+| `tasks` | Registered benchmark task specifications |
 
-Research tables remain backward compatible. Product tables use mission IDs as the primary join key.
+Schema migrations are declarative (`storage._MIGRATIONS`) and applied on start-up.

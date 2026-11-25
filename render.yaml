@@ -1,0 +1,21 @@
+# One-click deployment on Render (https://render.com/docs/blueprint-spec).
+# Reference runs and the external-agent adapter work out of the box. Live Groq missions need a
+# Docker sandbox, which PaaS containers do not provide; host on a VM with the compose "sandbox"
+# profile to enable them.
+services:
+  - type: web
+    name: phasetrace
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: phasetrace-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: PHASETRACE_API_KEY
+        generateValue: true
+      - key: PHASETRACE_MISSION_RATE_LIMIT
+        value: "20"
+      - key: PHASETRACE_MAX_CONCURRENT_MISSIONS
+        value: "2"

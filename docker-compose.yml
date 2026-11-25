@@ -1,11 +1,48 @@
+# Default: reference runs + adapter, live missions disabled unless configured.
+#   docker compose up --build
+#
+# Live Groq missions with per-tool Docker sandboxes (Linux host):
+#   GROQ_API_KEY=... PHASETRACE_API_KEY=... docker compose --profile sandbox up --build phasetrace-sandbox
 services:
   phasetrace:
     build: .
+    image: phasetrace:1.0.0
     ports: ["8000:8000"]
-    env_file: .env
-    read_only: false
+    environment:
+      PHASETRACE_API_KEY: ${PHASETRACE_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+    volumes:
+      - phasetrace-data:/data
+    read_only: true
+    tmpfs: ["/tmp"]
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
-    pids_limit: 128
+    pids_limit: 256
     mem_limit: 1g
     cpus: 1.0
+    restart: unless-stopped
+
+  # Runs every agent tool call and evaluation in a sibling container through the host
+  # Docker daemon. The data directory uses the same absolute path on the host and in the
+  # container so sandbox bind mounts resolve correctly.
+  phasetrace-sandbox:
+    profiles: ["sandbox"]
+    build: .
+    image: phasetrace:1.0.0
+    ports: ["8000:8000"]
+    user: "10001:${DOCKER_GID:-999}"
+    environment:
+      PHASETRACE_EXECUTOR: docker
+      PHASETRACE_DATA_DIR: /var/lib/phasetrace
+      PHASETRACE_API_KEY: ${PHASETRACE_API_KEY:?set PHASETRACE_API_KEY to protect live missions}
+      GROQ_API_KEY: ${GROQ_API_KEY:?set GROQ_API_KEY for live missions}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+    volumes:
+      - /var/lib/phasetrace:/var/lib/phasetrace
+      - /var/run/docker.sock:/var/run/docker.sock
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+volumes:
+  phasetrace-data:

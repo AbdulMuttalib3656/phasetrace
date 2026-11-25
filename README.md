@@ -38,8 +38,8 @@ Prediction and outcome are stored separately, so the platform can measure how go
 | Start a mission | Human-in-the-loop pause |
 |---|---|
 | ![Start](docs/screenshots/start-mission.png) | ![Ask user](docs/screenshots/ask-user.png) |
-| **Prediction vs. independent outcome** | **Aggregate reliability** |
-| ![Result](docs/screenshots/result.png) | ![Reliability](docs/screenshots/reliability.png) |
+| **Prediction vs. independent outcome** | **Research gates on real data** |
+| ![Result](docs/screenshots/result.png) | ![Research](docs/screenshots/research.png) |
 
 ## Architecture
 
@@ -168,6 +168,23 @@ executions per task, recovery and escalation episodes) and the latest experiment
 Methodology: [docs/research/](docs/research/). Targets use a 12-step recovery horizon;
 episodes that end before the horizon are right-censored rather than labelled.
 
+### Measured results (REAL_GROQ, Docker sandbox, November 2026)
+
+| Model | Runs | Tasks | Hidden-test success | Runs with ≥1 real failure | Failure episodes → recovered / escalated |
+|---|---|---|---|---|---|
+| `openai/gpt-oss-120b` | 36 | 12 | **35/36 (97.2%)** | 24/36 (67%) | 50 recovered / 0 escalated (2 censored) |
+| `openai/gpt-oss-20b` | 16 | 9 | **15/16 (93.8%)** | 3/16 (19%) | 5 recovered / 3 escalated |
+
+52 evaluated runs, 15 tasks, 498 logged agent steps, 45 abnormal events. Every outcome was
+judged by the hidden evaluator (110 hidden tests passed, 3 failed). Runs that ended on a provider
+rate limit are recorded as failed executions and excluded from the table.
+
+**Finding:** the strong model recovered from every failure it hit, so the dataset has 55
+recovery episodes but only 3 escalations, all from one task. The sufficiency gates therefore
+keep the trained model ladder locked (escalation episodes 3/20, escalation task groups 1/5).
+The pipeline refuses to report a classifier trained on one class, and it refuses to pool two
+models into one training set.
+
 The benchmark has 15 tasks across coding, data processing and API debugging. Ten are small
 single-function repairs; five are harder: a defect spanning two modules (`MULTI-001`), a
 non-terminating search (`ALGO-001`), a stateful cache (`STATE-001`), a validating parser
@@ -199,8 +216,7 @@ CI runs lint, tests on Python 3.11/3.12 and a container smoke test on every push
 
 - The runtime predictor (`RUNTIME-HEURISTIC-1.0.0`) is a transparent, hand-weighted logistic
   score over prediction-time features. It is **not** a trained model. The trained model ladder
-  produces results only after enough real executions are collected, and no empirical result is
-  bundled with this repository.
+  stays locked until the escalation gates pass (see Measured results).
 - Prediction quality is not causal evidence that an intervention changed an outcome.
 - Missions bind to supported benchmark tasks; arbitrary free-form repositories are not executed.
 - Mission threads live in one process; run a single server instance per database.
